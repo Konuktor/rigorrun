@@ -66,3 +66,27 @@ Left as it is, and counted against the matrix if a server needs it:
 | L7  | One credential for all tenants, the tenant chosen by what the agent is told                                |
 | L8  | Servers that take only an OAuth sign-in                                                                    |
 | L9  | One tool that does everything: what it may be used for cannot be told by its name                          |
+
+## The queue
+
+Found on 2026-12-30 from the makers' own documentation; nothing had been run, and no answer of any tool
+had been seen. Stars as GitHub showed them that day. The list of changes above was closed when this
+arrived: from here on it is only carried out, and nothing is added to it because of a candidate.
+
+| #   | Product  | Stars  | MCP endpoint                             | A tenant is       |
+| --- | -------- | ------ | ---------------------------------------- | ----------------- |
+| 1   | n8n      | 216.0k | `/mcp-server/http`                       | a user            |
+| 2   | Langflow | 157.6k | `/api/v1/mcp/project/{id}/streamable`    | a user, a project |
+| 3   | RAGFlow  | 97.1k  | `:9380/api/v1/mcp`                       | a user            |
+| 4   | Grafana  | 78.6k  | `mcp-grafana -t streamable-http`, `/mcp` | an organisation   |
+| 5   | Strapi   | 73.7k  | `/mcp`                                   | an admin user     |
+| 6   | Coolify  | 68.8k  | `/mcp`                                   | a team            |
+| 7   | NocoDB   | 65.9k  | `/mcp/{connectionId}`                    | a base            |
+| 8   | Memos    | 65.4k  | `/mcp`                                   | a user            |
+| 9   | Plane    | 64.8k  | `plane-mcp-server`, `/http/api-key/mcp`  | a workspace       |
+| 10  | Twenty   | 63.0k  | `/mcp`                                   | a workspace       |
+
+Below these: Gitea, Reactive Resume, Payload, Postiz, ERPNext, Outline, Directus, Langfuse, NocoBase,
+OpenMetadata, SonarQube, Baserow. Left out for missing a condition, among the larger: Dify (its
+credential is in the address), Supabase (no credential per request when self-hosted), Appwrite and
+Sentry (stdio when self-hosted), Metabase and GitLab (OAuth only), Mattermost (paid licence).
