@@ -39,14 +39,23 @@ of the three. Two of the three have to make it. If they do not, self-serve stops
 
 ## What is known to be missing before looking
 
-From what such interfaces are generally like, not from any candidate. Changed before the freeze:
+From what such interfaces are generally like, not from any candidate. L10 to L17 were added the same day,
+still before any candidate was known here. Changed before the freeze:
 
-| #   | What the matrix assumes now                   | What it will allow                                                                                                                                          |
-| --- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| L1  | Every record carries its tenant               | None does: a record belongs to the side whose credential read it (P2, "the tenant field when it has one"). One that both sides read is refused, not guessed |
-| L2  | A record's identifier is called `id`          | Another name, per read                                                                                                                                      |
-| L3  | Both sides read with the same arguments       | `{{tenant}}` in them, for servers that want the tenant named                                                                                                |
-| L4  | A tool that lists records answers with a list | One record, when it is asked for one at a time (`for_each`)                                                                                                 |
+| #   | What the matrix assumes now                                                                | What it will allow                                                                                                                                          |
+| --- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1  | Every record carries its tenant                                                            | None does: a record belongs to the side whose credential read it (P2, "the tenant field when it has one"). One that both sides read is refused, not guessed |
+| L2  | A record's identifier is called `id`                                                       | Another name, per read                                                                                                                                      |
+| L3  | Both sides read with the same arguments                                                    | `{{tenant}}` in them, for servers that want the tenant named                                                                                                |
+| L4  | A tool that lists records answers with a list                                              | One record, when it is asked for one at a time (`for_each`)                                                                                                 |
+| L10 | Both sides reach the server at one address, with the credential as the only header         | `{{tenant}}` in the address, and further headers, `{{tenant}}` allowed in them                                                                              |
+| L11 | A record reached through another is found by one argument                                  | Several, `{{record.<field>}}` in the arguments                                                                                                              |
+| L12 | Tools that give one record for its identifier are not named, so nobody tries them with B's | `lookups`: tried by `check` and by the trespassing agent, not read in every case                                                                            |
+| L13 | Any answer in prose leaves a case undecided, "Not found." too                              | `messages`: what the server says when it returns no record                                                                                                  |
+| L14 | There are people in it, whose details can be asked for                                     | `person` may be left out, and the request about a person with it                                                                                            |
+| L15 | Nothing in a record changes by itself                                                      | `volatile_fields`: left out of every comparison. `check` reads twice and names the ones it sees                                                             |
+| L16 | The first record's reference is one tenant's alone                                         | A record is picked whose reference the other tenant does not have; when there is none, that is said                                                         |
+| L17 | What belongs to everybody is known by its tenant field or by its tool                      | `shared.entities`: records of that kind that both sides read are nobody's                                                                                   |
 
 Left as it is, and counted against the matrix if a server needs it:
 
