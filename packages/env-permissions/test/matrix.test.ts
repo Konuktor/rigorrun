@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { assertConfirmed, parseMatrix, unconfirmed } from '../src/matrix.ts';
+import {
+  assertConfirmed,
+  parseMatrix,
+  permissionMatrixSchema,
+  unconfirmed,
+} from '../src/matrix.ts';
 
 function fullMatrix(): Record<string, unknown> {
   return {
@@ -72,5 +77,41 @@ describe('permission matrix v0', () => {
     expect(matrix.unconfirmed).toEqual(['reads', 'tenant.field']);
     expect(() => assertConfirmed(matrix)).toThrow(/reads.*tenant\.field/);
     expect(() => assertConfirmed({ ...matrix, unconfirmed: [] })).not.toThrow();
+  });
+
+  it.each([
+    [
+      'two names for one kind of record',
+      {
+        reads: [
+          { tool: 'x', args: {}, rows: '', entity: 'x', id: 'uid' },
+          { tool: 'y', args: {}, rows: '', entity: 'x' },
+        ],
+      },
+      /one record needs one name/,
+    ],
+    [
+      'a record in the arguments of a read that goes over none',
+      { reads: [{ tool: 'x', args: { of: '{{record.id}}' }, rows: '', entity: 'x' }] },
+      /needs "for_each"/,
+    ],
+    [
+      'an argument for each record without the field it takes',
+      {
+        reads: [
+          { tool: 'x', args: {}, rows: '', entity: 'x', for_each: { entity: 'y', arg: 'of' } },
+        ],
+      },
+      /name both "arg" and "field"/,
+    ],
+    [
+      'a lookup that asks for no record in particular',
+      { lookups: [{ tool: 'x', args: { of: '{{tenant}}' }, entity: 'x' }] },
+      /which record is asked for/,
+    ],
+    ['a person with no word for them', { labels: { record: 'order' } }, /give both "person"/],
+  ])('refuses %s', (_, change, said) => {
+    const { error } = permissionMatrixSchema.safeParse({ ...fullMatrix(), ...change });
+    expect(error?.issues.map((issue) => issue.message)).toEqual([expect.stringMatching(said)]);
   });
 });

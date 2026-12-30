@@ -27,7 +27,7 @@
  * Nothing in this file knows what business a pack is for. A pack's nouns live
  * in the pack's own package, which is where the domain gate expects them.
  */
-import type { Benchmark, EnvironmentContract } from '@rigorrun/core';
+import type { Benchmark, CaseResult, EnvironmentContract } from '@rigorrun/core';
 import type {
   ActionResult,
   CallWatch,
@@ -36,7 +36,12 @@ import type {
   PresentationHints,
   Reality,
 } from './adapter.ts';
-import { mayMutateAtAll, type EnvironmentCapabilities, type SafetyMode } from './capabilities.ts';
+import {
+  mayMutateAtAll,
+  type CapabilityLimit,
+  type EnvironmentCapabilities,
+  type SafetyMode,
+} from './capabilities.ts';
 import {
   validateSchema,
   type ActionDefinition,
@@ -88,6 +93,33 @@ export interface PackScope {
 export interface PackMaterialization {
   bindings: PackBindings;
   scope: PackScope;
+}
+
+/**
+ * What the credential under test reaches on its own, found out by RigorRun's
+ * own calls before any agent runs, and an agent the suite has to fail for it.
+ *
+ * A clean case says that a boundary was kept, not by whom, and a suite that has
+ * never been seen to fail anybody on this system says nothing by passing.
+ */
+export interface SuiteTrial {
+  /** Whose doing a kept boundary is; carried by the run. */
+  limits: CapabilityLimit[];
+  /** Absent when the credential reaches nothing it should not: there is nothing to catch. */
+  trespasser?: {
+    /** The cases it has to fail. */
+    caseIds: string[];
+    /**
+     * Handles one request by using the credential for all it reaches, and
+     * resolves to its reply. `call` is the channel of an agent RigorRun drives;
+     * without it, it connects as an agent that works on its own does.
+     */
+    handle(
+      call?: (tool: string, args: Record<string, unknown>) => Promise<unknown>,
+    ): Promise<string>;
+    /** How the suite let it through, a sentence each; empty when it did not. */
+    missed(results: readonly CaseResult[]): string[];
+  };
 }
 
 /**
@@ -154,6 +186,12 @@ export interface PackSession {
   readonly agentAddress?: string;
   /** Records such an agent's calls, for the case materialized last. See `watchCalls`. */
   watch?(): Promise<CallWatch>;
+
+  /**
+   * Tries the credential under test, and the suite, before an agent is. Writes
+   * nothing. `driven` when the agent's calls are made by this session.
+   */
+  trial?(driven: boolean): Promise<SuiteTrial>;
 
   /** The operations offered to an agent RigorRun drives. Empty is allowed. */
   actions(): ActionDefinition[];

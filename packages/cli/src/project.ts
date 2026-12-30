@@ -147,7 +147,10 @@ export async function cmdProjectRun(projectId: string | undefined, flags: Flags)
     }
 
     const score = result.scores[0];
-    return score?.thresholdsPassed ? 0 : 1;
+    if (score?.thresholdsPassed) return 0;
+    // Nothing the agent did is held against it: this suite has not been shown
+    // to catch anybody on this system, or could not tell.
+    return score?.inconclusive && score.control?.outcome === 'INCONCLUSIVE' ? 3 : 1;
   });
 }
 

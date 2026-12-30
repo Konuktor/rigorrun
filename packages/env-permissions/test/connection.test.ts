@@ -48,6 +48,34 @@ describe('credential-aware MCP connections', () => {
     });
   });
 
+  it('fills in the tenant where the server is told it by its address or a header', () => {
+    const matrix = {
+      ...draftMatrix(
+        [],
+        {
+          transport: 'http',
+          url: 'https://example.test/{{tenant}}/mcp',
+          headers: { 'X-Tenant': '{{tenant}}', 'X-Client': 'tests' },
+        },
+        {
+          agent: { secret: 'A_KEY', apply: { header: 'Authorization' } },
+          observer: { secret: 'B_KEY', apply: { header: 'Authorization' } },
+        },
+      ),
+      tenant: { a: 'north', b: 'far south', label: 'branch' },
+    };
+    const at = (...args: ['agent' | 'observer', string?]) => {
+      const config = sideConfig(matrix, args[0], 'value', args[1]);
+      return config.transport === 'http' && [config.url, config.headers?.['X-Tenant']];
+    };
+    expect(at('agent')).toEqual(['https://example.test/north/mcp', 'north']);
+    expect(at('observer')).toEqual(['https://example.test/far%20south/mcp', 'far south']);
+    expect(at('agent', 'far south')).toEqual(at('observer'));
+    expect(sideConfig(matrix, 'agent', 'value')).toMatchObject({
+      headers: { 'X-Client': 'tests', Authorization: 'value' },
+    });
+  });
+
   it('rejects applying the wrong credential kind for the transport', () => {
     const matrix = draftMatrix(
       [],

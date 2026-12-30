@@ -135,6 +135,8 @@ function heldTo(session: PackSession, projectSafety: SafetyMode): PackSession {
   if (reality) held.reality = reality;
   const watch = session.watch?.bind(session);
   if (watch) held.watch = watch;
+  const trial = session.trial?.bind(session);
+  if (trial) held.trial = trial;
   return held;
 }
 

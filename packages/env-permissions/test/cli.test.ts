@@ -55,6 +55,7 @@ describe('permissions draft CLI', () => {
       command: tsx,
       args: [entry],
     });
+    expect(matrix.credentials.observer).toEqual({ secret: 'TODO', apply: { env: 'SIDE_KEY' } });
     expect(matrix.reads.map((read) => read.tool)).toEqual(
       expect.arrayContaining(['list_venues', 'list_organisers', 'find_bookings']),
     );

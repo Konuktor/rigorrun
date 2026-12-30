@@ -1,10 +1,13 @@
 import { McpConnection, type McpConfig } from '@rigorrun/mcp';
 import type { MatrixSide, PermissionMatrix } from './matrix.ts';
+import { fill } from './template.ts';
 
 export function sideConfig(
-  matrix: Pick<PermissionMatrix, 'server' | 'credentials'>,
+  matrix: Pick<PermissionMatrix, 'server' | 'credentials' | 'tenant'>,
   side: MatrixSide,
   secretValue: string,
+  /** Whose address and headers, when the server is told the tenant by them. */
+  tenant: string = side === 'observer' ? matrix.tenant.b : matrix.tenant.a,
 ): McpConfig {
   // RigorRun's reader of tenant A falls back to the agent's credential.
   const credential =
@@ -26,9 +29,12 @@ export function sideConfig(
   if (!('header' in application)) {
     throw new Error(`Cannot apply an environment credential to an HTTP MCP server (${side}).`);
   }
+  const { url, headers } = filledServer(matrix.server, tenant);
   return {
-    ...matrix.server,
+    transport: 'http',
+    url,
     headers: {
+      ...headers,
       [application.header]: `${application.prefix ?? ''}${secretValue}`,
     },
   };
@@ -36,12 +42,24 @@ export function sideConfig(
 
 export const buildSideConfig = sideConfig;
 
+type HttpServer = Extract<PermissionMatrix['server'], { transport: 'http' }>;
+
+/** The server's address and headers as one tenant's side uses them. */
+export function filledServer(server: HttpServer, tenant: string) {
+  const lookup = (name: string) => (name === 'tenant' ? tenant : undefined);
+  return {
+    url: String(fill(server.url, (name) => encodeURIComponent(lookup(name) ?? '') || undefined)),
+    headers: fill(server.headers ?? {}, lookup) as Record<string, string>,
+  };
+}
+
 export async function openSide(
   matrix: PermissionMatrix,
   side: MatrixSide,
   secretValue: string,
+  tenant?: string,
 ): Promise<McpConnection> {
-  return await McpConnection.open(buildSideConfig(matrix, side, secretValue));
+  return await McpConnection.open(buildSideConfig(matrix, side, secretValue, tenant));
 }
 
 /** What the parts of an MCP answer hold. */

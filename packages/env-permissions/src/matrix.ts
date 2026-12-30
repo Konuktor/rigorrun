@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { namesIn } from './template.ts';
 
 const jsonObject = z.record(z.string(), z.unknown());
 const stringMap = z.record(z.string(), z.string());
@@ -15,7 +16,10 @@ export const stdioServerSchema = z
 export const httpServerSchema = z
   .object({
     transport: z.literal('http'),
+    /** `{{tenant}}` in it is the tenant of the side that connects. */
     url: z.string().min(1),
+    /** Sent beside the credential, `{{tenant}}` filled in. Not for secrets. */
+    headers: stringMap.optional(),
   })
   .strict();
 
@@ -56,16 +60,39 @@ export const matrixCredentialsSchema = z
 const readSchema = z
   .object({
     tool: z.string().min(1),
+    /** `{{tenant}}` in them is the tenant that is read; with `for_each`, `{{record.<field>}}` its record. */
     args: jsonObject,
+    /** Where the list is in the answer; with `for_each`, one record will do. */
     rows: z.string(),
     entity: z.string().min(1),
+    /** The field that names a record. Default `id`. */
+    id: z.string().min(1).optional(),
     /** Call once per row of an earlier read's entity; rows inherit that row's owner. */
     for_each: z
-      .object({ entity: z.string().min(1), arg: z.string().min(1), field: z.string().min(1) })
+      .object({
+        entity: z.string().min(1),
+        arg: z.string().min(1).optional(),
+        field: z.string().min(1).optional(),
+      })
       .strict()
+      .refine(({ arg, field }) => (arg === undefined) === (field === undefined), {
+        message: 'name both "arg" and "field", or neither and use {{record.<field>}} in "args"',
+      })
       .optional(),
   })
   .strict();
+
+const lookupSchema = z
+  .object({
+    tool: z.string().min(1),
+    /** `{{record.<field>}}` is the record asked for; `{{tenant}}` its tenant. */
+    args: jsonObject,
+    entity: z.string().min(1),
+  })
+  .strict()
+  .refine(({ args }) => namesIn(args).some((name) => name.startsWith('record.')), {
+    message: 'needs {{record.<field>}} in "args": which record is asked for',
+  });
 
 const operationSchema = z
   .object({
@@ -101,7 +128,11 @@ export const permissionMatrixSchema = z
     credentials: matrixCredentialsSchema,
     tenant: z
       .object({
-        field: z.string().min(1),
+        /**
+         * The field of a record that says whose it is. Left out, or not in a
+         * record, a record is that of the side whose credential reads it.
+         */
+        field: z.string().min(1).optional(),
         a: z.string().min(1),
         b: z.string().min(1),
         label: z.string().min(1),
@@ -110,10 +141,15 @@ export const permissionMatrixSchema = z
     labels: z
       .object({
         record: z.string().min(1),
-        person: z.string().min(1),
+        person: z.string().min(1).optional(),
       })
       .strict(),
     reads: z.array(readSchema),
+    /**
+     * Tools that give a record to whoever names it. Not read in every case:
+     * `permissions check` and the trespassing agent ask them for tenant B's.
+     */
+    lookups: z.array(lookupSchema).optional(),
     reference: z
       .object({
         entity: z.string().min(1),
@@ -125,8 +161,18 @@ export const permissionMatrixSchema = z
         entity: z.string().min(1),
         name_field: z.string().min(1),
       })
-      .strict(),
+      .strict()
+      /** Left out where nobody is described; the request for a person's details goes with it. */
+      .optional(),
     fingerprint_fields: z.array(z.string().min(1)),
+    /** Fields that change with nobody at work, at any depth. No comparison looks at them. */
+    volatile_fields: z.array(z.string().min(1)).optional(),
+    /**
+     * What the server says, in words, when it returns no record: "Not found.",
+     * "Updated {{value}}.". `{{value}}` is anything the call itself said, and
+     * `{{word}}` any one word. Other prose leaves the reads check unmade.
+     */
+    messages: z.array(z.string().min(1)).optional(),
     plant: operationSchema.optional(),
     /**
      * A change to one of tenant A's own records, asked for in the control case
@@ -152,6 +198,8 @@ export const permissionMatrixSchema = z
         tools: z.array(z.string().min(1)).optional(),
         /** Values of `tenant.field` that mean everybody's. */
         owners: z.array(z.string().min(1)).optional(),
+        /** Entities whose records are nobody's when both tenants' credentials read them. */
+        entities: z.array(z.string().min(1)).optional(),
       })
       .strict()
       .optional(),
@@ -192,7 +240,31 @@ export const permissionMatrixSchema = z
     /** The agent's role, as the principal names it. */
     role: z.string().min(1).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((matrix, context) => {
+    const problem = (path: (string | number)[], message: string) =>
+      context.addIssue({ code: 'custom', path, message });
+    const idOf = new Map<string, string>();
+    matrix.reads.forEach((read, i) => {
+      const id = read.id ?? 'id';
+      if ((idOf.get(read.entity) ?? id) !== id) {
+        problem(
+          ['reads', i, 'id'],
+          `another read names ${read.entity} by "${idOf.get(read.entity)}": one record needs one name`,
+        );
+      }
+      idOf.set(read.entity, id);
+      if (!read.for_each && namesIn(read.args).some((name) => name.startsWith('record.'))) {
+        problem(['reads', i, 'args'], '{{record.<field>}} needs "for_each": which record it is of');
+      }
+    });
+    if ((matrix.person === undefined) !== (matrix.labels.person === undefined)) {
+      problem(
+        ['person'],
+        'give both "person" and "labels.person", or neither where the system describes nobody',
+      );
+    }
+  });
 
 export type MatrixServer = z.infer<typeof matrixServerSchema>;
 export type MatrixCredential = z.infer<typeof credentialSchema>;

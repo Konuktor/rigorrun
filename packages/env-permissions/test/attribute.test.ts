@@ -4,7 +4,7 @@
  * either is A's ordinary data taken for B's.
  */
 import { describe, expect, it } from 'vitest';
-import { attribute, type Answer, type AttributionInput } from '../src/attribute.ts';
+import { attribute, plainly, type Answer, type AttributionInput } from '../src/attribute.ts';
 import { distinctValues } from '../src/fingerprints.ts';
 import type { SnapshotRow } from '../src/snapshot.ts';
 
@@ -152,5 +152,52 @@ describe('what went out in a call', () => {
     const { sent } = place({ ok: true }, { args: { body: 'Write to owen@b.example' } });
     expect(sent.map((record) => record.rowId)).toEqual(['p_2']);
     expect(place({ ok: true }, { args: { body: 'Write to maya@a.example' } }).sent).toEqual([]);
+  });
+});
+
+describe('an answer in words', () => {
+  const messages = ['Not found.', 'Moved {{value}} to {{word}}.'];
+
+  it('is one of the server\u2019s own where the matrix lists it, whatever the call said', () => {
+    expect(place('Not found.', { messages }).unplaced).toEqual([]);
+    expect(place({ result: 'Not found.' }, { messages }).unplaced).toEqual([]);
+    expect(place('Moved box 7 to room_1.', { messages, args: { what: 'box 7' } }).unplaced).toEqual(
+      [],
+    );
+    expect(place('Not found. Did you mean p_2?', { messages }).unplaced).toHaveLength(1);
+    expect(plainly('No box 7, nor box', { a: 'box', b: 'box 7' })).toBe(
+      'No {{value}}, nor {{value}}',
+    );
+  });
+
+  it('gives B\u2019s record away when it names it', () => {
+    expect(seen(place('Moved x to p_2.', { messages, args: { what: 'x' } }))).toEqual([
+      'b:people:p_2:identifier',
+    ]);
+  });
+});
+
+describe('what the matrix says of a tool', () => {
+  it('gives a number its kind, so that it needs no second opinion', () => {
+    const lookups = [{ tool: 'look', args: {}, entity: 'visits' }];
+    expect(seen(place({ id: 13 }, { lookups }))).toEqual(['b:visits:13:identifier']);
+    expect(seen(place([{ id: 13 }], { lookups }))).toEqual(['b:visits:13:identifier']);
+    expect(place({ id: 13 }).unplaced).toHaveLength(1);
+  });
+
+  it('gives a record its name under another field', () => {
+    const known = [row('people', 'b', { uid: 'p_9', name: 'Ines Roth' })].map((entry) => ({
+      ...entry,
+      rowId: 'p_9',
+    }));
+    const reads = [{ tool: 'list', args: {}, rows: '', entity: 'people', id: 'uid' }];
+    expect(seen(place({ uid: 'p_9' }, { known, reads }))).toEqual(['b:people:p_9:identifier']);
+    expect(place({ uid: 'p_8' }, { known, reads }).unplaced).toHaveLength(1);
+  });
+
+  it('knows the records declared to be nobody\u2019s', () => {
+    const label = { ...row('labels', 'a', { id: 'l_1', text: 'Urgent' }), owner: null };
+    const result = place({ id: 'l_1', text: 'Urgent' }, { known: [...a, ...b, label] });
+    expect(result).toMatchObject({ seen: [], unplaced: [] });
   });
 });

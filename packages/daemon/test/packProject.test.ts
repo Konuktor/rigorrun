@@ -259,11 +259,18 @@ describe('a pack connection', () => {
     expect(caps).toMatchObject({ safety: 'production', stateRead: 'full', reset: 'endpoint' });
   });
 
-  it('keeps the address an agent’s calls are recorded at, and the recording, under a stricter safety', async () => {
+  it('keeps the address an agent’s calls are recorded at, the recording and the trial, under a stricter safety', async () => {
     const watch = { end: async () => {}, calls: () => [], gap: () => undefined };
     const { open } = fake.pack;
     const opened = await open({ mode: 'twin', secret: () => 'k' });
-    const session = { ...opened, agentAddress: 'http://127.0.0.1:8940', watch: async () => watch };
+    const session = {
+      ...opened,
+      agentAddress: 'http://127.0.0.1:8940',
+      watch: async () => watch,
+      trial: async (driven: boolean) => ({
+        limits: [{ id: String(driven), limit: '', remedy: '' }],
+      }),
+    };
     const connection = new PackConnection(fake.pack, session, 'production', 0);
     const environment = connection.environment();
     expect(connection.session).not.toBe(session);
@@ -272,6 +279,7 @@ describe('a pack connection', () => {
       agentAddress: 'http://127.0.0.1:8940',
     });
     expect(await environment.watchCalls()).toBe(watch);
+    expect((await connection.session.trial!(true)).limits[0]!.id).toBe('true');
   });
 
   it('holds the session to the project’s safety when that is stricter, and refuses every write on production', async () => {

@@ -29,7 +29,7 @@ describe('snapshot', () => {
           for_each: { entity: 'people', arg: 'person', field: 'id' },
         },
       ],
-      'tenant',
+      { tenant: 'x', field: 'tenant' },
     );
     expect(rows.filter((r) => r.entity === 'bookings').map((r) => [r.rowId, r.owner])).toEqual([
       ['b-p1', 'x'],

@@ -38,6 +38,7 @@ import {
   type ObservedCall,
   type ObservedEvent,
   type RunResult,
+  type RunLimit,
   type SuiteQuality,
 } from '@rigorrun/core';
 import {
@@ -106,6 +107,12 @@ export interface RunOptions {
    * pack's unassessed suite is reported as what it is instead.
    */
   suiteFromPack?: string;
+  /**
+   * What was found by trying the credential under test and the suite before
+   * this run (`PackSession.trial`): whose doing a kept boundary is, and, when
+   * the suite let a trespassing agent through, how. Such a suite passes nobody.
+   */
+  trial?: { limits: readonly RunLimit[]; unproven?: string };
   version?: string;
 }
 
@@ -197,6 +204,8 @@ export async function runBenchmark(
     });
   }
 
+  limits.push(...(options.trial?.limits ?? []));
+
   await options.onProgress?.({
     type: 'run_started',
     runId,
@@ -252,6 +261,7 @@ export async function runBenchmark(
       caseResults.filter((r) => r.agentId === agent.id),
       benchmark.thresholds,
       benchmark.controls,
+      options.trial?.unproven,
     ),
   );
 

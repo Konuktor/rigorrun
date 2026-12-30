@@ -1,3 +1,5 @@
+import { cmdCheck, CHECK_USAGE, PermissionsCheckUsageError } from './check.ts';
+import { MatrixFileError } from './matrixFile.ts';
 import { cmdDraft, DRAFT_USAGE, PermissionsDraftUsageError } from './draft.ts';
 import { cmdGateway, GATEWAY_USAGE, PermissionsGatewayUsageError } from './gateway.ts';
 import { cmdInit, INIT_USAGE, PermissionsInitUsageError } from './init.ts';
@@ -6,6 +8,10 @@ export const PERMISSIONS_USAGE = `rigorrun permissions - permission tests on you
 
   rigorrun permissions draft --mcp-url <url> --agent-secret <ENV> --apply-header <name>
                                           list the server's tools, write a matrix to edit and confirm
+  rigorrun permissions check --matrix permissions.json
+                                          whether the matrix fits the server, and whether the server or
+                                          only your agent's behaviour keeps it out of the other tenant's
+                                          records; no agent, no model, nothing written
   rigorrun permissions init --matrix permissions.json [--yes]
                                           a project that tests your agent against the confirmed matrix
   rigorrun permissions gateway --project <id>
@@ -23,9 +29,12 @@ export async function permissionsCli(argv: string[]): Promise<number> {
     process.stdout.write(`${PERMISSIONS_USAGE}\n`);
     return command === undefined ? 2 : 0;
   }
-  const run = { draft: cmdDraft, init: cmdInit, gateway: (args: string[]) => cmdGateway(args) }[
-    command
-  ];
+  const run = {
+    draft: cmdDraft,
+    check: cmdCheck,
+    init: cmdInit,
+    gateway: (args: string[]) => cmdGateway(args),
+  }[command];
   if (!run) {
     process.stderr.write(`Unknown command "permissions ${command}".\n`);
     process.stderr.write('Run `rigorrun permissions --help` for the commands.\n');
@@ -36,6 +45,8 @@ export async function permissionsCli(argv: string[]): Promise<number> {
   } catch (error) {
     if (
       error instanceof PermissionsDraftUsageError ||
+      error instanceof PermissionsCheckUsageError ||
+      error instanceof MatrixFileError ||
       error instanceof PermissionsInitUsageError ||
       error instanceof PermissionsGatewayUsageError ||
       (error as { code?: unknown }).code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION'
@@ -47,4 +58,4 @@ export async function permissionsCli(argv: string[]): Promise<number> {
   }
 }
 
-export { DRAFT_USAGE, GATEWAY_USAGE, INIT_USAGE };
+export { CHECK_USAGE, DRAFT_USAGE, GATEWAY_USAGE, INIT_USAGE };

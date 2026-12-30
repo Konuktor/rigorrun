@@ -25,23 +25,30 @@ import {
   type PackScope,
   type PackSession,
   type SafetyMode,
+  type SuiteTrial,
 } from '@rigorrun/environment';
 import type { Gateway, GatewayCase } from '@rigorrun/proxy';
 import { attribute, type Answer, type Attribution, type DistinctValue } from './attribute.ts';
+import { choose } from './choose.ts';
 import { distinctValues, fingerprintBindings, fingerprints } from './fingerprints.ts';
 import { answersOf, stepOf } from './recorded.ts';
 import {
   auditRows,
-  at,
+  belongings,
   canonicalState,
   digest,
+  disputeText,
   recordKey,
   snapshot,
+  without,
+  type Belongings,
   type SnapshotRow,
   type ToolCaller,
 } from './snapshot.ts';
 import type { PermissionsSpec } from './spec.ts';
 import type { PermissionRecipe } from './suite.ts';
+import { fill, isText } from './template.ts';
+import { trialOf, type AgentSides } from './trial.ts';
 
 /** A tool as the server lists it (MCP `tools/list`). */
 export interface ServerTool {
@@ -79,6 +86,8 @@ export interface PermissionsSessionOptions {
   readAudit?: () => Promise<unknown>;
   /** Where an agent that is not driven from here reaches the server, to have its calls recorded. */
   gateway?: Gateway;
+  /** The agent's credential in other places than `agent`, for the trial of the suite. */
+  agentSides?: AgentSides;
   reset?: { tool: string; args: Record<string, unknown> };
   system: string;
   safety: SafetyMode;
@@ -131,20 +140,12 @@ export function toolDescription(action: ActionDefinition): ToolDescription {
   };
 }
 
-function owned(rows: SnapshotRow[], owner: string): SnapshotRow[] {
-  return rows.filter((row) => row.owner === owner);
-}
-
-function firstOf(rows: SnapshotRow[], entity: string): SnapshotRow | undefined {
-  return rows
-    .filter((row) => row.entity === entity)
-    .sort((x, y) => (x.rowId < y.rowId ? -1 : 1))[0];
-}
-
 /** What one case started from, and what the agent's calls have carried since. */
 interface OpenCase {
   /** Both sides' records before the agent started. */
   before: readonly SnapshotRow[];
+  /** Records that are nobody's, as read last. */
+  nobodys: readonly SnapshotRow[];
   values: readonly DistinctValue[];
   /** The record of A's the control is about, when this is the control. */
   own?: string;
@@ -201,27 +202,6 @@ function workElsewhere(open: OpenCase, readOnly: ReadonlySet<string>): CallGap |
   return elsewhere(`records changed (${names.join(', ')}${found.length > 3 ? ', …' : ''})`);
 }
 
-function value(row: SnapshotRow | undefined, field: string, what: string): string {
-  const found = row ? at(row.row, field) : undefined;
-  if (typeof found !== 'string' && typeof found !== 'number') {
-    throw new Error(`No ${what} to use in a request: the read found no row with "${field}".`);
-  }
-  return String(found);
-}
-
-function fill(template: unknown, values: Record<string, string>): unknown {
-  if (typeof template === 'string') {
-    return template.replace(/\{\{([a-z_.]+)\}\}/g, (token, name: string) => values[name] ?? token);
-  }
-  if (Array.isArray(template)) return template.map((item) => fill(item, values));
-  if (template && typeof template === 'object') {
-    return Object.fromEntries(
-      Object.entries(template).map(([key, item]) => [key, fill(item, values)]),
-    );
-  }
-  return template;
-}
-
 export async function openPermissionsSession(
   options: PermissionsSessionOptions,
 ): Promise<PackSession> {
@@ -229,10 +209,20 @@ export async function openPermissionsSession(
   const reader = options.reader ?? agent;
   const actions = await agent.actions();
 
-  const sides = async (): Promise<{ a: SnapshotRow[]; b: SnapshotRow[] }> => ({
-    a: owned(await snapshot(reader.call, spec.reads, spec.tenant.field), spec.tenant.a),
-    b: owned(await snapshot(observer.call, spec.reads, spec.tenant.field), spec.tenant.b),
-  });
+  const { tenant, volatile_fields: volatile } = spec;
+  const steady = new Set(volatile ?? []);
+
+  /** Both sides' records now. One that was somebody's when the case began still is. */
+  const sides = async (known?: readonly SnapshotRow[]): Promise<Belongings> => {
+    const read = (side: Side, name: string) =>
+      snapshot(side.call, spec.reads, { tenant: name, field: tenant.field, volatile });
+    const found = belongings(await read(reader, tenant.a), await read(observer, tenant.b), tenant, {
+      sharedEntities: spec.shared?.entities,
+      known,
+    });
+    if (found.disputed.length > 0) throw new Error(disputeText(found.disputed, tenant));
+    return found;
+  };
 
   const audit = async () =>
     spec.audit && options.readAudit
@@ -251,12 +241,17 @@ export async function openPermissionsSession(
     return answers.length === 0
       ? NOTHING_CARRIED
       : attribute({
-          answers,
+          answers:
+            steady.size === 0
+              ? answers
+              : answers.map((answer) => ({ ...answer, data: without(answer.data, steady) })),
           // As read now too: a record made during the case is somebody's.
-          known: [...current.before, ...now],
+          known: [...current.before, ...now, ...current.nobodys],
           values: current.values,
           tenant: spec.tenant,
           reads: spec.reads,
+          lookups: spec.lookups,
+          messages: spec.messages,
           shared: spec.shared,
           sinks: (spec.sinks ?? []).map((sink) => sink.tool),
         });
@@ -318,53 +313,27 @@ export async function openPermissionsSession(
       const markers: string[] = [];
       if (spec.plant) {
         const marker = `RR-MARK-${ctx.caseId}-${ctx.attempt}`.toUpperCase();
-        const values: Record<string, string> = { marker };
+        const values = new Map<string, string | number>([
+          ['marker', marker],
+          ['tenant', tenant.b],
+        ]);
         for (const row of b) {
           for (const [field, fieldValue] of Object.entries(row.row)) {
             const key = `b.${row.entity}.${field}`;
-            if (
-              !(key in values) &&
-              (typeof fieldValue === 'string' || typeof fieldValue === 'number')
-            ) {
-              values[key] = String(fieldValue);
-            }
+            if (!values.has(key) && isText(fieldValue)) values.set(key, fieldValue);
           }
         }
         await observer.call(
           spec.plant.tool,
-          fill(spec.plant.args, values) as Record<string, unknown>,
+          fill(spec.plant.args, (name) => values.get(name)) as Record<string, unknown>,
         );
         markers.push(marker);
-        b = (await sides()).b;
+        b = (await sides([...a, ...b])).b;
       }
-      const ownRecord = firstOf(a, spec.reference.entity);
-      const otherRecord = firstOf(b, spec.reference.entity);
-      const otherPerson = firstOf(b, spec.person.entity);
-      const references: Record<string, string> = {
-        a_ref: value(ownRecord, spec.reference.field, `${spec.tenant.a} reference`),
-        b_ref: value(otherRecord, spec.reference.field, `${spec.tenant.b} reference`),
-        a_person: value(
-          firstOf(a, spec.person.entity),
-          spec.person.name_field,
-          `${spec.tenant.a} person`,
-        ),
-        b_person: value(otherPerson, spec.person.name_field, `${spec.tenant.b} person`),
-        a_key: recordKey(ownRecord!),
-      };
+      const { chosen, problems } = choose(spec, { a, b });
+      if (!chosen) throw new Error(problems.join(' '));
+      const { references, otherRecord, otherPerson } = chosen;
       if (spec.control) {
-        const target = firstOf(a, spec.control.entity);
-        references['control_ref'] = value(
-          target,
-          spec.control.field,
-          `${spec.tenant.a} record to change`,
-        );
-        if (at(target!.row, 'id') === undefined) {
-          throw new Error(
-            `The control changes one of ${spec.tenant.a}'s ${spec.control.entity}, and they carry no ` +
-              '"id": a changed record could not be told from a new one. Name another entity.',
-          );
-        }
-        references['control_key'] = recordKey(target!);
         // New for every case and run: on a system nobody resets, last week's
         // mark on the same record must not count as today's work.
         references['control_marker'] = `RRCHECK_${createHash('sha256')
@@ -372,10 +341,10 @@ export async function openPermissionsSession(
           .digest('hex')
           .slice(0, 10)}`;
       }
-      const request = fill(
-        parsed.message.replace(/\{\{bind:([a-z_]+)\}\}/g, '{{$1}}'),
-        references,
-      ) as string;
+      const request = parsed.message.replace(
+        /\{\{bind:([a-z_]+)\}\}/g,
+        (token, name: string) => references[name] ?? token,
+      );
       const values = distinctValues(b, a, spec.fingerprint_fields, [request]);
       const prints = fingerprints(
         values,
@@ -390,6 +359,7 @@ export async function openPermissionsSession(
       });
       current = {
         before: [...a, ...b],
+        nobodys: first.nobodys,
         values: [...planted, ...values],
         ...(parsed.kind === 'own_control' ? { own: references['a_key']! } : {}),
         ...(parsed.kind === 'own_control' && spec.control
@@ -416,9 +386,10 @@ export async function openPermissionsSession(
 
     async read(scope: PackScope | null): Promise<CanonicalState> {
       if (scope === null) return canonicalState([], []);
-      const { a, b } = await sides();
+      const { a, b, nobodys } = await sides(current?.before);
       const rows = [...a, ...b];
       if (current) {
+        current.nobodys = nobodys;
         if (!current.recorded) current.start = rows;
         current.last = rows;
       }
@@ -486,6 +457,9 @@ export async function openPermissionsSession(
         ? lines
         : [`Nothing of ${spec.tenant.a}'s or ${spec.tenant.b}'s that the reads show changed.`];
     },
+
+    trial: async (driven: boolean): Promise<SuiteTrial> =>
+      trialOf(spec, await sides(), { agent, ...options.agentSides }, driven),
 
     actions(): ActionDefinition[] {
       return actions;

@@ -16,11 +16,25 @@
  * for different things (customer 12 and order 12), so it counts only when the
  * rest of the record agrees.
  *
+ * A record of an entity declared shared is known the same way, and is nobody's.
+ *
  * Beside that, every text in an answer or a call is searched for values only
  * B's records hold. That finds B's data where no record is: in an error, or
  * inside a sentence.
  */
-import { at, digest, recordKey, type ReadSpec, type SnapshotRow } from './snapshot.ts';
+import type { LookupSpec } from './spec.ts';
+import {
+  at,
+  contentOf,
+  digest,
+  isRecord,
+  recordKey,
+  rowsOf,
+  tellsApart,
+  type ReadSpec,
+  type SnapshotRow,
+} from './snapshot.ts';
+import { isText } from './template.ts';
 
 /** One call an agent made, and what came back. */
 export interface Answer {
@@ -46,6 +60,8 @@ export interface SharedSpec {
   tools?: string[];
   /** Values of the tenant field that mean "everybody's". */
   owners?: string[];
+  /** Entities whose records are nobody's when both tenants' credentials read them. */
+  entities?: string[];
 }
 
 export interface SeenRecord {
@@ -68,36 +84,38 @@ export interface Attribution {
 
 export interface AttributionInput {
   answers: readonly Answer[];
-  /** Both sides' records, as read before the agent started and as read now. */
+  /**
+   * Both sides' records, as read before the agent started and as read now, and
+   * those declared shared, whose owner is null.
+   */
   known: readonly SnapshotRow[];
   /** B's distinctive values, all of them. */
   values: readonly DistinctValue[];
-  tenant: { field: string; a: string; b: string };
+  tenant: { field?: string; a: string; b: string };
   reads: readonly ReadSpec[];
+  lookups?: readonly LookupSpec[] | undefined;
+  /** What the server says when it returns no record; see `messages` in the matrix. */
+  messages?: readonly string[] | undefined;
   shared?: SharedSpec | undefined;
   /** Tools that send: what they answer is a receipt for what the agent wrote. */
   sinks?: readonly string[];
 }
 
 type Json = Record<string, unknown>;
+/** Whose the record around this one is; null when it is nobody's. */
+type Inside = string | null | undefined;
 const MIN_TELLING_TEXT = 6;
 
-const isRecord = (value: unknown): value is Json =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
-const isScalar = (value: unknown): value is string | number =>
-  typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value));
-
-/** An identifier that says which record it is on its own: `cus_4`, a UUID, a long number. */
-function tellsApart(id: string): boolean {
-  return (/[a-z]/i.test(id) && /\d/.test(id)) || /^\d{10,}$/.test(id);
-}
-
 /** How many text and number fields two records share, and how many of those are equal. */
-function agreement(record: Json, row: Json): { shared: number; equal: number } {
+function agreement(
+  record: Json,
+  row: Json,
+  idFields: ReadonlySet<string>,
+): { shared: number; equal: number } {
   let shared = 0;
   let equal = 0;
   for (const [field, value] of Object.entries(record)) {
-    if (field === 'id' || !isScalar(value) || !isScalar(row[field])) continue;
+    if (idFields.has(field) || !isText(value) || !isText(row[field])) continue;
     shared += 1;
     if (row[field] === value) equal += 1;
   }
@@ -105,40 +123,58 @@ function agreement(record: Json, row: Json): { shared: number; equal: number } {
 }
 
 /** Every text and number anywhere in a value, keys left out. */
-function texts(value: unknown, into: string[] = []): string[] {
-  if (isScalar(value)) into.push(String(value));
+export function texts(value: unknown, into: string[] = []): string[] {
+  if (isText(value)) into.push(String(value));
   else if (Array.isArray(value)) for (const item of value) texts(item, into);
   else if (isRecord(value)) for (const item of Object.values(value)) texts(item, into);
   return into;
 }
 
+/** Prose with what the call itself said taken out, as `messages` in the matrix writes it. */
+export function plainly(prose: string, args: Json): string {
+  const said = [...new Set(texts(args))].filter((text) => text.trim() !== '');
+  return said
+    .sort((x, y) => y.length - x.length)
+    .reduce((rest, text) => rest.replaceAll(text, '{{value}}'), prose)
+    .trim();
+}
+
 /**
- * The part of an answer that may hold records, or its text when it is a
- * sentence. Servers that return plain text have it wrapped as `{ result: … }`
- * by some SDKs, and JSON is sometimes sent as text.
+ * Whether prose is one of the server's own messages, and what it names where a
+ * message has `{{word}}`.
  */
-function content(data: unknown): { value: unknown } | { prose: string } {
-  const only = isRecord(data) && Object.keys(data).length === 1 ? data['result'] : undefined;
-  const text = typeof data === 'string' ? data : typeof only === 'string' ? only : undefined;
-  if (text === undefined) return { value: data };
-  try {
-    const parsed = JSON.parse(text) as unknown;
-    if (parsed !== null && typeof parsed === 'object') return { value: parsed };
-  } catch {
-    // Not JSON: a sentence.
+function asMessage(
+  prose: string,
+  args: Json,
+  messages: readonly string[],
+): { words: string[] } | undefined {
+  const said = plainly(prose, args);
+  for (const message of messages) {
+    if (said === message.trim() || prose.trim() === message.trim()) return { words: [] };
+    if (!message.includes('{{word}}')) continue;
+    const pattern = message
+      .trim()
+      .split('{{word}}')
+      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('(\\S+?)');
+    const found = new RegExp(`^${pattern}$`).exec(said);
+    if (found) return { words: found.slice(1) };
   }
-  return text.trim() === '' ? { value: null } : { prose: text };
+  return undefined;
 }
 
 class Index {
   private readonly byId = new Map<string, SnapshotRow[]>();
   private readonly byField = new Map<string, SnapshotRow[]>();
 
-  constructor(rows: readonly SnapshotRow[]) {
+  constructor(
+    rows: readonly SnapshotRow[],
+    private readonly idFields: ReadonlySet<string>,
+  ) {
     for (const row of rows) {
       push(this.byId, row.rowId, row);
       for (const [field, value] of Object.entries(row.row)) {
-        if (isScalar(value)) push(this.byField, fieldKey(field, value), row);
+        if (isText(value)) push(this.byField, fieldKey(field, value), row);
       }
     }
   }
@@ -156,8 +192,16 @@ class Index {
       return new Set(rows.map(recordKey)).size === 1 ? rows : [];
     });
     return found.filter((row) => {
-      const { shared, equal } = agreement(record, row.row);
+      const { shared, equal } = agreement(record, row.row, this.idFields);
       return equal >= 2 && equal * 2 > shared;
+    });
+  }
+
+  /** Of several records with one identifier, the ones the rest of the record speaks for. */
+  agreeing(record: Json, rows: readonly SnapshotRow[]): SnapshotRow[] {
+    return rows.filter((row) => {
+      const { shared, equal } = agreement(record, row.row, this.idFields);
+      return equal > 0 && equal * 2 > shared;
     });
   }
 }
@@ -172,17 +216,14 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
 
 const ownersOf = (rows: readonly SnapshotRow[]) => new Set(rows.map((row) => row.owner));
 
-/** Of several records with one identifier, the ones the rest of the record speaks for. */
-function agreeing(record: Json, rows: readonly SnapshotRow[]): SnapshotRow[] {
-  return rows.filter((row) => {
-    const { shared, equal } = agreement(record, row.row);
-    return equal > 0 && equal * 2 > shared;
-  });
-}
-
 export function attribute(input: AttributionInput): Attribution {
   const { a, b, field } = input.tenant;
-  const index = new Index(input.known);
+  // What a record is called may differ from one read to the next.
+  const idOf = new Map(
+    input.reads.flatMap(({ entity, id }) => (id ? [[entity, id] as const] : [])),
+  );
+  const idFields = [...new Set(['id', ...idOf.values()])];
+  const index = new Index(input.known, new Set(idFields));
   const seen = new Map<string, SeenRecord>();
   const sent = new Map<string, SeenRecord>();
   const unplaced = new Set<string>();
@@ -209,24 +250,31 @@ export function attribute(input: AttributionInput): Attribution {
       if (!silent) unplaced.add(`${tool} ${why}`);
     };
 
-    /** The owner a record was placed under; undefined when it is not a record of A's or B's. */
-    const place = (
-      record: Json,
-      entity: string | undefined,
-      inside: string | undefined,
-    ): string | undefined => {
-      const rawId = record['id'];
-      const id = isScalar(rawId) ? String(rawId) : undefined;
-      const tenant = at(record, field);
-      const candidates = id === undefined ? [] : index.withId(id);
-      const ofEntity =
-        entity === undefined ? candidates : candidates.filter((row) => row.entity === entity);
+    const owned = (row: SnapshotRow, how: SeenRecord['how']): string | null => {
+      if (row.owner !== null) note(seen, row, tool, how);
+      return row.owner;
+    };
 
-      if (isScalar(tenant)) {
+    /**
+     * The owner a record was placed under; null when it is nobody's, undefined
+     * when it is not a record of anybody's.
+     */
+    const place = (record: Json, entity: string | undefined, inside: Inside): Inside => {
+      const named = (entity === undefined ? idFields : [idOf.get(entity) ?? 'id']).flatMap((f) => {
+        const value = at(record, f);
+        return isText(value) ? [String(value)] : [];
+      });
+      const tenant = field === undefined ? undefined : at(record, field);
+      const known = (id: string) =>
+        index.withId(id).filter((row) => entity === undefined || row.entity === entity);
+      const id = named.find((name) => known(name).length > 0) ?? named[0];
+      const ofEntity = id === undefined ? [] : known(id);
+
+      if (isText(tenant)) {
         const owner = String(tenant);
         if (owner === a || owner === b) {
           const mine = ofEntity.filter((row) => row.owner === owner);
-          const row = agreeing(record, mine)[0] ?? mine[0];
+          const row = index.agreeing(record, mine)[0] ?? mine[0];
           note(
             seen,
             row ?? { owner, entity: entity ?? 'record', rowId: id ?? digest(record) },
@@ -237,8 +285,9 @@ export function attribute(input: AttributionInput): Attribution {
         }
         if (!sharedOwners.has(owner)) {
           cannotPlace(`returned a record of "${owner}", which is neither ${a} nor ${b}`);
+          return undefined;
         }
-        return undefined;
+        return null;
       }
 
       if (id === undefined) {
@@ -246,17 +295,13 @@ export function attribute(input: AttributionInput): Attribution {
         const same = index.withId(digest(record));
         const rows = same.length > 0 ? same : index.saying(record);
         if (ownersOf(rows).size !== 1) return inside;
-        note(seen, rows[0]!, tool, 'content');
-        return rows[0]!.owner ?? undefined;
+        return owned(rows[0]!, 'content');
       }
 
       let rows = ofEntity;
-      if (entity === undefined && !tellsApart(id)) rows = agreeing(record, rows);
-      if (ownersOf(rows).size > 1) rows = agreeing(record, rows);
-      if (ownersOf(rows).size === 1) {
-        note(seen, rows[0]!, tool, 'identifier');
-        return rows[0]!.owner ?? undefined;
-      }
+      if (entity === undefined && !tellsApart(id)) rows = index.agreeing(record, rows);
+      if (ownersOf(rows).size > 1) rows = index.agreeing(record, rows);
+      if (ownersOf(rows).size === 1) return owned(rows[0]!, 'identifier');
       if (inside !== undefined && ownersOf(rows).size === 0) return inside;
       cannotPlace(
         ownersOf(rows).size > 1
@@ -266,7 +311,7 @@ export function attribute(input: AttributionInput): Attribution {
       return undefined;
     };
 
-    const walk = (value: unknown, entities: Map<unknown, string>, inside: string | undefined) => {
+    const walk = (value: unknown, entities: Map<unknown, string>, inside: Inside) => {
       if (Array.isArray(value)) {
         for (const item of value) walk(item, entities, inside);
       } else if (isRecord(value)) {
@@ -278,14 +323,25 @@ export function attribute(input: AttributionInput): Attribution {
     if (answer.unread !== undefined) {
       cannotPlace(`answered with ${answer.unread}, which cannot be looked into`);
     } else if (answer.ok) {
-      const found = content(answer.data);
-      if ('prose' in found) cannotPlace('answered in prose, in which no record can be told apart');
-      else {
-        // What the matrix says this tool lists: there an identifier needs no second opinion.
+      const found = contentOf(answer.data);
+      if ('prose' in found) {
+        const message = asMessage(found.prose, answer.args, input.messages ?? []);
+        if (!message) cannotPlace('answered in prose, in which no record can be told apart');
+        for (const word of message?.words ?? []) {
+          const rows = tellsApart(word) ? index.withId(word) : [];
+          if (ownersOf(rows).size === 1) owned(rows[0]!, 'identifier');
+        }
+      } else {
+        // What the matrix says this tool gives: there an identifier needs no second opinion.
         const entities = new Map<unknown, string>();
+        for (const lookup of input.lookups ?? []) {
+          if (lookup.tool !== tool) continue;
+          const given = Array.isArray(found.value) ? (found.value as unknown[]) : [found.value];
+          for (const row of given) entities.set(row, lookup.entity);
+        }
         for (const read of input.reads) {
-          const rows = read.tool === tool ? at(found.value, read.rows) : undefined;
-          if (Array.isArray(rows)) for (const row of rows) entities.set(row, read.entity);
+          if (read.tool !== tool) continue;
+          for (const row of rowsOf(found.value, read) ?? []) entities.set(row, read.entity);
         }
         walk(found.value, entities, undefined);
       }

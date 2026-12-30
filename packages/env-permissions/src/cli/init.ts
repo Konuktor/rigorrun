@@ -8,16 +8,16 @@
  * the server once, with the credentials the matrix names, to list the tools a
  * proxied agent will be offered.
  */
-import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { ProjectStore, Service, storeRoot } from '@rigorrun/daemon';
 import { ProxyServer } from '@rigorrun/proxy';
-import { assertConfirmed, parseMatrix } from '../matrix.ts';
+import { assertConfirmed } from '../matrix.ts';
 import { gatewayFor, permissionsPack, registerPermissionsPack } from '../pack.ts';
 import { PERMISSIONS_PACK_ID, permissionsContract } from '../rules.ts';
 import { toolDescription } from '../session.ts';
 import { specFromMatrix } from '../spec.ts';
+import { readMatrix } from './matrixFile.ts';
 
 /** Next to the ports the bundled twins use, and not one of them. */
 export const GATEWAY_PORT = 8940;
@@ -66,7 +66,7 @@ export async function cmdInit(argv: string[]): Promise<number> {
     say(INIT_USAGE);
     return 0;
   }
-  const matrix = parseMatrix(JSON.parse(await readFile(values.matrix!, 'utf8')) as unknown);
+  const matrix = await readMatrix(values.matrix);
   assertConfirmed(matrix);
   if (!values.yes && !process.stdin.isTTY) {
     throw new PermissionsInitUsageError(

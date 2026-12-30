@@ -13,16 +13,19 @@ import {
   type PackDefinition,
   type SafetyMode,
 } from '@rigorrun/environment';
-import { assertSafeMcpUrl, type DiscoveredTool } from '@rigorrun/mcp';
+import { assertSafeMcpUrl, McpConnection, type DiscoveredTool } from '@rigorrun/mcp';
 import { Gateway, type GatewayOptions } from '@rigorrun/proxy';
 import { z } from 'zod';
-import { callContent, openSide } from './connection.ts';
+import { buildSideConfig, callContent, filledServer, openSide } from './connection.ts';
 import { assertConfirmed, parseMatrix, type MatrixSide, type PermissionMatrix } from './matrix.ts';
+import { connectsPerTenant } from './reach.ts';
 import { PERMISSIONS_PACK_ID } from './rules.ts';
 import { permissionsSchema } from './schema.ts';
 import { openPermissionsSession, type Side } from './session.ts';
 import { specFromMatrix } from './spec.ts';
 import { permissionsSuite } from './suite.ts';
+import { namesIn } from './template.ts';
+import type { AgentSides, OwnConnection } from './trial.ts';
 import type { ToolDescription } from '@rigorrun/core';
 
 const OptionsSchema = z
@@ -48,14 +51,15 @@ export function gatewayFor(
 ): Gateway | undefined {
   const { matrix, gateway } = OptionsSchema.parse(options ?? {});
   if (!gateway) return undefined;
-  const { server } = parseMatrix(matrix);
+  const { server, tenant } = parseMatrix(matrix);
   if (server.transport !== 'http') {
     throw new Error(
       'A gateway stands in front of an MCP server reached over HTTP. This one is started as a command, ' +
         'and the agent starts its own.',
     );
   }
-  return new Gateway({ target: assertSafeMcpUrl(server.url), port: gateway.port, ...how });
+  const target = assertSafeMcpUrl(filledServer(server, tenant.a).url);
+  return new Gateway({ target, port: gateway.port, ...how });
 }
 
 export function actionFromDiscovered(tool: DiscoveredTool): ActionDefinition {
@@ -78,27 +82,84 @@ function secretName(matrix: PermissionMatrix, side: MatrixSide): string {
   return credential.secret;
 }
 
+export type Secrets = (name: string) => string | undefined;
+
+export class CredentialNotSetError extends Error {}
+
+function secretValue(matrix: PermissionMatrix, side: MatrixSide, secret: Secrets): string {
+  const name = secretName(matrix, side);
+  const value = secret(name) ?? process.env[name];
+  if (!value) {
+    throw new CredentialNotSetError(
+      `The ${side} credential is not set: store it as "${name}" or export ${name}.`,
+    );
+  }
+  return value;
+}
+
+const callsOf = (connection: McpConnection): OwnConnection => ({
+  call: (tool, args) => callContent(connection, tool, args),
+  close: () => connection.close(),
+});
+
 export async function openMatrixSide(
   matrix: PermissionMatrix,
   side: MatrixSide,
-  secret: (name: string) => string | undefined,
+  secret: Secrets,
+  /** Whose address and headers, when not the side's own tenant's. */
+  tenant?: string,
 ): Promise<Side> {
-  const name = secretName(matrix, side);
-  const value = secret(name) ?? process.env[name];
-  if (!value)
-    throw new Error(`The ${side} credential is not set: store it as "${name}" or export ${name}.`);
-  const connection = await openSide(matrix, side, value);
+  const connection = await openSide(matrix, side, secretValue(matrix, side, secret), tenant);
   return {
-    call: (tool, args) => callContent(connection, tool, args),
+    ...callsOf(connection),
     actions: async () => connection.discovery.tools.map(actionFromDiscovered),
-    close: () => connection.close(),
+  };
+}
+
+/** The agent's credential wherever an agent can use it. */
+export function agentSides(
+  matrix: PermissionMatrix,
+  secret: Secrets,
+  gateway: Gateway | undefined,
+): AgentSides {
+  const { server, tenant } = matrix;
+  const atTenant = (elsewhere: boolean) => (elsewhere ? tenant.b : tenant.a);
+  return {
+    ...(connectsPerTenant(server)
+      ? {
+          // The server may refuse the credential at the door: then every call is refused.
+          elsewhere: () =>
+            openMatrixSide(matrix, 'agent', secret, tenant.b).catch(
+              (error: Error): OwnConnection => ({
+                call: () => Promise.reject(error),
+                close: () => Promise.resolve(),
+              }),
+            ),
+        }
+      : {}),
+    onItsOwn: async (elsewhere) => {
+      const config = buildSideConfig(
+        matrix,
+        'agent',
+        secretValue(matrix, 'agent', secret),
+        atTenant(elsewhere),
+      );
+      if (gateway && config.transport === 'http') {
+        // It stands in front of one address, the agent's own.
+        if (elsewhere && server.transport === 'http' && namesIn(server.url).includes('tenant')) {
+          return undefined;
+        }
+        return callsOf(await McpConnection.open({ ...config, url: await gateway.listen() }));
+      }
+      return callsOf(await McpConnection.open(config));
+    },
   };
 }
 
 function auditReader(
   matrix: PermissionMatrix,
   observer: Side,
-  secret: (name: string) => string | undefined,
+  secret: Secrets,
 ): (() => Promise<unknown>) | undefined {
   const audit = matrix.audit;
   if (!audit) return undefined;
@@ -184,6 +245,7 @@ export const permissionsPack: PackDefinition = {
       observer,
       ...(readAudit ? { readAudit } : {}),
       ...(gateway ? { gateway } : {}),
+      agentSides: agentSides(matrix, secret, gateway),
       ...(matrix.reset
         ? { reset: { tool: matrix.reset.tool, args: { ...matrix.reset.args } } }
         : {}),

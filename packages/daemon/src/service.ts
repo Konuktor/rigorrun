@@ -65,6 +65,8 @@ import {
   type ReadCall,
 } from '@rigorrun/connector';
 import { pagedReadAdvice } from './pagedReads.ts';
+import { PackConnection } from './packConnection.ts';
+import { tryPackSuite } from './trial.ts';
 import { BUDGET_MARGIN_MS } from '@rigorrun/core';
 import {
   BudgetsSchema,
@@ -1275,11 +1277,22 @@ export class Service {
       const longestCaseMs = Math.max(
         ...benchmark.cases.map((entry) => options.caseTimeoutMs ?? entry.timeoutMs),
       );
+      const adapter = this.adapterFor(config, {
+        total: benchmark.cases.length,
+        caseBudgetMs: longestCaseMs,
+      });
+      // Before the agent, and on the path it takes: whether this suite catches
+      // anybody on this system, and what the system refuses whoever asks.
+      const connection = pack ? this.workspace.connectionFor(projectId) : undefined;
+      const tried =
+        connection instanceof PackConnection
+          ? await tryPackSuite(connection.session, suite, adapter.kind)
+          : undefined;
       const afterCase = options.afterCase;
       let finishedCases = 0;
       result = await runBenchmark(
         benchmark,
-        [this.adapterFor(config, { total: benchmark.cases.length, caseBudgetMs: longestCaseMs })],
+        [adapter],
         {
           runId: `run_${randomBytes(6).toString('hex')}`,
           ...(options.caseTimeoutMs !== undefined ? { caseTimeoutMs: options.caseTimeoutMs } : {}),
@@ -1295,7 +1308,11 @@ export class Service {
             : {}),
           // Pack materialization needs its own controls, not the generated-suite check.
           ...(pack
-            ? { suiteQuality: packSuiteQuality(pack.name), suiteFromPack: pack.name }
+            ? {
+                suiteQuality: packSuiteQuality(pack.name),
+                suiteFromPack: pack.name,
+                ...(tried ? { trial: tried } : {}),
+              }
             : {
                 suiteQuality: suiteQualityOf(await this.currentQuality(projectId, source, suite)),
               }),

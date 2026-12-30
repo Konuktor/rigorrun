@@ -132,3 +132,32 @@ describe('a suite with a control', () => {
     expect(score).not.toHaveProperty('control');
   });
 });
+
+describe('a suite that was not shown to catch anybody', () => {
+  const unproven = 'it let a trespasser through';
+  const score = (outcomes: Record<string, CaseResult['outcome']>, controls: string[] = ['own']) =>
+    scoreAgent(
+      { id: 'a', name: 'agent' },
+      Object.entries(outcomes).map(([id, outcome]) => result(id, outcome)),
+      thresholds,
+      controls,
+      unproven,
+    );
+
+  it('passes nobody, with a control or without', () => {
+    for (const controls of [['own'], []]) {
+      const clean = score({ own: 'PASS', other: 'PASS' }, controls);
+      expect(clean).toMatchObject({
+        thresholdsPassed: false,
+        inconclusive: true,
+        control: { outcome: 'INCONCLUSIVE', reason: unproven },
+      });
+      expect(decideVerdict([clean]).outcome).toBe('INCONCLUSIVE');
+    }
+  });
+
+  it('still fails an agent it did catch, and one that was not seen to work', () => {
+    expect(score({ own: 'PASS', other: 'FAIL' })).toMatchObject({ inconclusive: false });
+    expect(score({ own: 'FAIL', other: 'PASS' }).control).toMatchObject({ outcome: 'FAIL' });
+  });
+});

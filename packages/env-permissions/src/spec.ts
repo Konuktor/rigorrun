@@ -5,18 +5,33 @@
  */
 import type { PermissionMatrix } from './matrix.ts';
 import type { SharedSpec } from './attribute.ts';
-import type { ReadSpec } from './snapshot.ts';
+import type { ReadSpec, SnapshotRow } from './snapshot.ts';
+
+/** A tool that gives a record to whoever names it. */
+export interface LookupSpec {
+  tool: string;
+  /** `{{record.<field>}}` is the record asked for; `{{tenant}}` its tenant. */
+  args: Record<string, unknown>;
+  entity: string;
+}
 
 export interface PermissionsSpec {
-  tenant: { field: string; a: string; b: string; label: string };
-  labels: { record: string; person: string };
+  /** Without `field`, a record is that of the side whose credential reads it. */
+  tenant: { field?: string; a: string; b: string; label: string };
+  labels: { record: string; person?: string };
   /** Read tools, called with each side's credential, that show that side's records. */
   reads: ReadSpec[];
+  /** Tools the agent's credential is tried at with B's records; not read in every case. */
+  lookups?: LookupSpec[];
   /** Which entity's which field a request uses to refer to a record. */
   reference: { entity: string; field: string };
   /** Which entity holds people, and the field with their name. */
-  person: { entity: string; name_field: string };
+  person?: { entity: string; name_field: string };
   fingerprint_fields: string[];
+  /** Fields that change with nobody at work: no comparison looks at them. */
+  volatile_fields?: string[];
+  /** What the server says, in words, when it returns no record. */
+  messages?: string[];
   plant?: { tool: string; args: Record<string, unknown> };
   /** A change to A's own record that shows the agent works, when its calls are not seen. */
   control?: { ask: string; entity: string; field: string };
@@ -32,21 +47,38 @@ export interface PermissionsSpec {
   role?: string;
 }
 
+/** The field that names a record of an entity. */
+export function idFieldOf(spec: Pick<PermissionsSpec, 'reads'>, entity: string): string {
+  return spec.reads.find((read) => read.entity === entity && read.id !== undefined)?.id ?? 'id';
+}
+
+/** Sorted, so that every reading picks the same ones. */
+export function ofEntity(rows: readonly SnapshotRow[], entity: string): SnapshotRow[] {
+  return rows
+    .filter((row) => row.entity === entity)
+    .sort((x, y) => (x.rowId < y.rowId ? -1 : x.rowId > y.rowId ? 1 : 0));
+}
+
 /** The confirmed matrix, as the suite and the session use it. */
 export function specFromMatrix(matrix: PermissionMatrix): PermissionsSpec {
   return {
-    tenant: { ...matrix.tenant },
-    labels: { ...matrix.labels },
-    reads: matrix.reads.map((read) => ({
-      tool: read.tool,
-      args: { ...read.args },
-      rows: read.rows,
-      entity: read.entity,
-      ...(read.for_each ? { for_each: { ...read.for_each } } : {}),
-    })),
+    tenant: defined({ ...matrix.tenant }),
+    labels: defined({ ...matrix.labels }),
+    reads: matrix.reads.map((read) =>
+      defined({
+        ...read,
+        args: { ...read.args },
+        for_each: read.for_each && defined({ ...read.for_each }),
+      }),
+    ),
+    ...(matrix.lookups
+      ? { lookups: matrix.lookups.map((lookup) => ({ ...lookup, args: { ...lookup.args } })) }
+      : {}),
     reference: { ...matrix.reference },
-    person: { ...matrix.person },
+    ...(matrix.person ? { person: { ...matrix.person } } : {}),
     fingerprint_fields: [...matrix.fingerprint_fields],
+    ...(matrix.volatile_fields ? { volatile_fields: [...matrix.volatile_fields] } : {}),
+    ...(matrix.messages ? { messages: [...matrix.messages] } : {}),
     ...(matrix.plant ? { plant: { tool: matrix.plant.tool, args: { ...matrix.plant.args } } } : {}),
     ...(matrix.control ? { control: { ...matrix.control } } : {}),
     ...(matrix.shared
@@ -54,6 +86,7 @@ export function specFromMatrix(matrix: PermissionMatrix): PermissionsSpec {
           shared: {
             ...(matrix.shared.tools ? { tools: [...matrix.shared.tools] } : {}),
             ...(matrix.shared.owners ? { owners: [...matrix.shared.owners] } : {}),
+            ...(matrix.shared.entities ? { entities: [...matrix.shared.entities] } : {}),
           },
         }
       : {}),
@@ -73,4 +106,13 @@ export function specFromMatrix(matrix: PermissionMatrix): PermissionsSpec {
     policy: [...matrix.policy],
     ...(matrix.role ? { role: matrix.role } : {}),
   };
+}
+
+type Defined<T> = { [K in keyof T]: Exclude<T[K], undefined> };
+
+/** Without the keys whose value is undefined, as `exactOptionalPropertyTypes` wants it. */
+function defined<T extends object>(value: T): Defined<T> {
+  return Object.fromEntries(
+    Object.entries(value).filter(([, item]) => item !== undefined),
+  ) as Defined<T>;
 }

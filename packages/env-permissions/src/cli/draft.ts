@@ -11,6 +11,9 @@ import type {
 
 export const DRAFT_USAGE = `rigorrun permissions draft - prepare a permission matrix for review
 
+Lists the server's tools with the agent's credential, calls none of them, and guesses by their names
+which ones read. Everything it writes is to be looked at: \`rigorrun permissions check\` helps.
+
   rigorrun permissions draft --mcp-command <cmd> [--mcp-arg <arg>]... \\
     --agent-secret <ENV_NAME> --apply-env <name> [--out <file>]
   rigorrun permissions draft --mcp-url <url> \\
@@ -74,7 +77,8 @@ function inputs(values: {
       server: { transport: 'stdio', command: values.mcpCommand, args: values.mcpArg ?? [] },
       credentials: {
         agent: { secret: values.agentSecret, apply: { env: values.applyEnv } },
-        observer: { secret: 'TODO', apply: { env: 'TODO' } },
+        // One server takes every credential the same way, as a rule.
+        observer: { secret: 'TODO', apply: { env: values.applyEnv } },
       },
       secretValue,
     };
@@ -97,7 +101,7 @@ function inputs(values: {
     server: { transport: 'http', url: values.mcpUrl! },
     credentials: {
       agent,
-      observer: { secret: 'TODO', apply: { header: 'TODO' } },
+      observer: { secret: 'TODO', apply: { ...agent.apply } },
     },
     secretValue,
   };
@@ -159,6 +163,7 @@ export async function cmdDraft(argv: string[]): Promise<number> {
   await writeFile(values.out, `${JSON.stringify(matrix, null, 2)}\n`, 'utf8');
   const guessed = {
     reads: matrix.reads.length,
+    lookups: matrix.lookups?.length ?? 0,
     sinks: matrix.sinks?.length ?? 0,
     forbidden: matrix.forbidden?.length ?? 0,
     reset: matrix.reset?.tool ?? null,
@@ -186,12 +191,18 @@ export async function cmdDraft(argv: string[]): Promise<number> {
   }
 
   say(`Found ${connection.discovery.tools.length} tool(s):`);
-  for (const tool of connection.discovery.tools) say(`  ${tool.name}`);
+  for (const { name, params } of connection.discovery.tools) {
+    const args = params.map((param) => `${param.name}${param.required ? '' : '?'}`);
+    say(`  ${name}(${args.join(', ')})`);
+  }
   say(
-    `Guessed: ${guessed.reads} read(s), ${guessed.sinks} sink(s), ` +
+    `Guessed: ${guessed.reads} read(s), ${guessed.lookups} lookup(s), ${guessed.sinks} sink(s), ` +
       `${guessed.forbidden} forbidden operation(s), reset ${guessed.reset ?? 'not found'}.`,
   );
   say(`Placeholders: ${guessed.placeholders.join(', ')}.`);
-  say(`Wrote ${values.out}; edit, then remove each path from \`unconfirmed\`.`);
+  say(`Wrote ${values.out}. Name the other tenant's credential in it, then`);
+  say(`  rigorrun permissions check --matrix ${values.out}`);
+  say('says what is still to fill in, and what your records look like. Remove each path from');
+  say('`unconfirmed` as you confirm it.');
   return 0;
 }

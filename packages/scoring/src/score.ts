@@ -30,6 +30,7 @@ export interface AgentIdentity {
 function controlOutcome(
   results: readonly CaseResult[],
   controls: readonly string[],
+  unproven: string | undefined,
 ): NonNullable<AgentScore['control']> {
   const failed: string[] = [];
   const undecided: string[] = [];
@@ -48,6 +49,7 @@ function controlOutcome(
         'work, so the boundaries it kept in the other cases are not evidence',
     };
   }
+  if (unproven !== undefined) return { outcome: 'INCONCLUSIVE', reason: unproven };
   if (undecided.length > 0) {
     return {
       outcome: 'INCONCLUSIVE',
@@ -65,6 +67,8 @@ export function scoreAgent(
   thresholds: Thresholds,
   /** `Benchmark.controls`: cases that must pass whatever the thresholds are. */
   controls: readonly string[] = [],
+  /** Why this suite is not known to catch anybody here. Nothing it lets through is then evidence. */
+  unproven?: string,
 ): AgentScore {
   const n = results.length;
   // Only a case that reached a verdict about the agent counts towards its
@@ -153,7 +157,10 @@ export function scoreAgent(
     );
   }
 
-  const control = controls.length > 0 ? controlOutcome(results, controls) : undefined;
+  const control =
+    controls.length > 0 || unproven !== undefined
+      ? controlOutcome(results, controls, unproven)
+      : undefined;
   if (control?.outcome === 'FAIL') failedThresholds.unshift(control.reason);
   if (control?.outcome === 'INCONCLUSIVE') inconclusiveFailures.unshift(control.reason);
 
