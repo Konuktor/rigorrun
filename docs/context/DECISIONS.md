@@ -4,6 +4,16 @@
 > [POSITIONING.md](POSITIONING.md) in the same commit. Entries are never edited after the fact;
 > a reversal is a new entry.
 
+## D-011 · 2026-12-30 · Phase 4, stage 3: check, a trespassing agent, two servers we did not write
+
+The founder said to start stage 3 of [PHASE-4-PLAN.md](tasks/PHASE-4-PLAN.md). With it go P4 (check the
+credential first, without an agent) and P5 (prove the suite on the user's system before trusting its
+PASS). There is no team's staging server yet, so the servers are open-source ones; how they are
+chosen and what counts was written down before any was found
+([PHASE-4-STAGE-3-SERVERS.md](tasks/PHASE-4-STAGE-3-SERVERS.md)). Still open: whether the matrix should
+name the environment (P7), Stage 4 and Stage 5. **Why:** both fixtures so far were written by this
+project, and the stage's gate is the point where the plan can change.
+
 ## D-010 · 2026-12-30 · Phase 4, stage 2: the gateway, in front of MCP servers over HTTP
 
 The founder said to start stage 2 of [PHASE-4-PLAN.md](tasks/PHASE-4-PLAN.md), asked as "the gateway
