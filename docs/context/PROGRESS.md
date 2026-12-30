@@ -20,7 +20,7 @@
 | 1     | Engine primitives: events/calls to the verifier, call checks, markers, principal, permission matrix in the report; Stripe re-qualified | 0.5.0          | released                      |
 | 2     | Larch Helpdesk flagship: MCP fixture, pack, example agent, qualification, recording, `try`                                             | 0.6.0          | released                      |
 | 3     | Pre-registered head-to-head vs answer/trace judges and the Promptfoo BOLA grader                                                       | —              | doing (running)               |
-| 4     | Your own MCP server: permission matrix, seeding tenant B, qualification on an unseen fixture                                           | 0.7.0          | stages 0–2 done; 3–5 proposed |
+| 4     | Your own MCP server: permission matrix, seeding tenant B, qualification on an unseen fixture                                           | 0.7.0          | stages 0–3 done; 4–5 proposed |
 | 5     | Further packs (RLS, ledgers, portals) — only on a design partner's request                                                             | —              | not started                   |
 
 ## Tasks
@@ -64,6 +64,7 @@
 | 4-0  | `phase4/prep` merged into the working branch: the `permissions` pack, unlisted in `--help`, refused by `gate` (no release-gate grant); PRD R4 corrected                                                                     | 4     | claude          | done                                                                                                                                                                                                       | merge commit on claude/wizardly-bell-k9my4p | claude: 2026 passed, 11 skipped; lint, typecheck, domain, claims                                                           |
 | 4-1  | The two false passes closed: the control has to show work (`Benchmark.controls`), a read is decided by whose record it is (`attribute.ts`); matrix gains `control` and `shared`                                             | 4     | claude          | done: gate met, see tasks/PHASE-4-PLAN.md                                                                                                                                                                  | see log                                     | claude: 2105 passed, 11 skipped; lint, typecheck, domain, claims                                                           |
 | 4-2  | The gateway: one local address in front of an MCP server over HTTP, calls and answers recorded per case (`packages/proxy/src/gateway.ts`), `permissions gateway`, `init` with it by default; every page of a tool list read | 4     | claude          | done: gate met, see tasks/PHASE-4-PLAN.md                                                                                                                                                                  | see log                                     | claude: 2239 passed, 11 skipped; lint, typecheck, domain, claims                                                           |
+| 4-3  | `permissions check` (does the credential reach B), the trespassing agent before every run, a matrix that fits servers of others; n8n, Langflow and RAGFlow tried with the code frozen at `e4a6a481`                         | 4     | claude          | done: gate met at its minimum, two of three, see tasks/PHASE-4-STAGE-3-SERVERS.md                                                                                                                          | `27e8b354`–`e4a6a481` and the result        | VERIFIED                                                                                                                   |
 | —    | Allow-list enforcement in the runner                                                                                                                                                                                        | 1     | claude          | dropped                                                                                                                                                                                                    | —                                           | it broke a careful agent that reads before retrying (runner/test/retry.test.ts); scope tests use `tool_not_called` instead |
 
 ## Outreach and pilots (weekly)
@@ -73,6 +74,18 @@
 | 2026-09-28 | 5    | 0       | 0     | 0      | 0               |
 
 ## Log
+
+- **2026-12-30 (after the entry below)** — **Phase 4, stage 3 done**, gate met at its minimum
+  ([tasks/PHASE-4-STAGE-3-SERVERS.md](tasks/PHASE-4-STAGE-3-SERVERS.md), D-011). `permissions check` says
+  whether the agent's credential reaches the other tenant at all, before any agent is connected, and a
+  trespassing agent tries the suite on the user's system before its PASS is trusted. The rules for
+  choosing servers, the queue and the code were committed before any server was started. Of the first
+  three, n8n and RAGFlow were described and run with no change to the code; Langflow was not, since
+  none of its tools returns a record until a user builds one. Narrow: scripted agents, two or three records
+  a side, nothing that writes, and on RAGFlow an agent that calls one of its three tools gets no
+  verdict. Five faults found and left for after the freeze; none ends in a false pass. Development checks
+  only; the clinic desk was not run (D8). `packages/` changed, the engine included, so no qualification
+  covers this tree. Next: the founder's decision on Stage 4, which the plan puts after a team agrees.
 
 - **2026-12-30 (late night, after stage 2)** — `compare-runs`, the lines after `run --project` and the
   app no longer call a lost verdict an improvement. A case that failed and then reached no verdict was

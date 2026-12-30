@@ -1,7 +1,8 @@
 # Phase 4 plan — permission tests on your own MCP server (target 0.7.0)
 
-> **Status: stages 0, 1 and 2 done, gates met, 2026-12-30** (approved by the founder: D-009 with
-> decisions P2 and P3, D-010 with P1 and, for Stage 2, P6). **Everything else here is still PROPOSED**
+> **Status: stages 0, 1, 2 and 3 done, gates met, 2026-12-30** (approved by the founder: D-009 with
+> decisions P2 and P3, D-010 with P1 and, for Stage 2, P6, D-011 with P4 and P5). **Everything else
+> here is still PROPOSED**
 > and waits for a "yes" of its own. It builds on
 > `PHASE-4-DESIGN.md` (v0, D1–D8) and changes parts of it. `N-BYO` and `B-CALLS` in `CLAIMS.md` stay
 > as they are until Stage 4 returns GO. Every number below is a development check, not a
@@ -192,13 +193,44 @@ What it does not cover, and what the later stages have to know:
 
 P4, P5, and a first-run path: `draft`, `check`, then `gate`. Then describe real servers in the
 matrix: a team's staging server first, otherwise an open-source multi-tenant server reached over
-HTTP. None has been picked. Worktide's server from the September audit does not fit: it is stdio
+HTTP. None has been picked _(when this was written)_. Worktide's server from the September audit does not fit: it is stdio
 only, and eight of its ten state-changing tools do not work at the audited commits
 (`reports/public-mcp-audit-2026-09/target-worktide-mcp.md`).
 
 **Gate, and the point where the plan can change:** two real servers described and run with no change
 to the code. If the matrix cannot express two of the first three, stop building self-serve and run
 pilots by hand. The PRD names this risk: tenant models in the wild may not fit.
+
+**Result, 2026-12-30: met at its minimum, two of three.** A development check with scripted agents and
+our own test data, not a qualification. The rules, the queue and the whole account:
+[`PHASE-4-STAGE-3-SERVERS.md`](PHASE-4-STAGE-3-SERVERS.md).
+
+- **P4, `permissions check`** calls every read and lookup of the matrix with the agent's own credential for
+  up to three of B's records, and says for each whether the server refuses, the credential reaches B, or
+  neither can be told. A tool that does not give the credential A's own records either is not called a
+  refusal. The run carries the same finding as a limit, so the agent is not credited with what the
+  server does. `check` exits 0 when the matrix can be used, 3 when it cannot yet, 2 when it could not look.
+- **P5, the trespassing agent** goes through the same gateway before the user's agent does. Where the
+  credential reaches B and the suite misses it, the control is `INCONCLUSIVE` and `run` and `gate` exit 3.
+  A failure of the user's agent still counts.
+- **Servers.** The first three in the queue started here: n8n and RAGFlow were described and run, Langflow
+  was not (its tools are what its user builds, and none returns a record). On both that were, an agent with
+  A's credential passed, one with a credential that reaches B failed with the record named, and a careful
+  one with the same credential passed. No team's staging server was offered.
+- **Where it is narrow:** on RAGFlow an agent that calls `ragflow_list_datasets` gets no verdict, because
+  that tool answers with one JSON object on each line and the frozen code takes that for prose.
+
+What the later stages have to know, besides what Stage 2 left:
+
+- **The five faults the servers showed are not fixed** (listed in the account above); the code was frozen.
+  The first two, answers of one object per line and the guesses of `draft`, matter to a first user.
+- **Neither server was tried with anything that writes.**
+- The trespassing agent only reads. That the suite catches a change or a message on the user's system is
+  not proved there.
+- Where the tenant is part of the server's address and the agent's credential reaches B at B's address, the
+  gateway stands only before A's. The suite then counts as unproven, and `gate` exits 3.
+- An audit log that lags behind can show the trial's reads as the agent's.
+- The credential the matrix names is not compared with the one the agent sends; the result says so.
 
 ### Stage 4 — qualification
 

@@ -99,6 +99,20 @@ qualification. Engine code is developed and tested only against the Larch twin s
 MCP server and `mcp-venue-desk`; nobody runs the engine on the clinic desk before the
 pre-registration. (Its correctness was reviewed when it was merged.)
 
+**D9 — the credential before the agent, the suite before its verdict.** _Added 2026-12-30 (P4, P5,
+D-011)._ `reach.ts` asks each read and lookup for B's records with the agent's credential: `reaches`,
+`refuses`, `unclear` or `untried`. A tool counts as refusing only if it gives the same credential A's
+records. The outcome goes to every run as a limit (`credential_reaches`, `credential_refused`,
+`credential_unclear`). A pack may give a session a `trial` (`packages/environment/src/pack.ts`); the
+daemon runs its trespassing agent through the same gateway and the same runner before the user's agent.
+If the suite does not fail it in every case it was made for, the run's control is `INCONCLUSIVE`, which no
+flag lowers; a real `FAIL`, or a failed control, comes first.
+
+**D10 — what the matrix can say about servers of others.** _Added 2026-12-30._ L1 to L4 and L10 to L17 in
+[PHASE-4-STAGE-3-SERVERS.md](PHASE-4-STAGE-3-SERVERS.md): records without a tenant field, other names for
+an identifier, `{{tenant}}` in the address, the headers and the arguments, `for_each` over several
+arguments, `lookups`, `messages`, no `person`, `volatile_fields`, `shared.entities`. L5 to L9 stay out.
+
 ## Work split
 
 | Part                                                                                                          | Who                                                                                |

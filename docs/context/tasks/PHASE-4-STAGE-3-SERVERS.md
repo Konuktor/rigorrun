@@ -95,3 +95,66 @@ Sentry (stdio when self-hosted), Metabase and GitLab (OAuth only), Mattermost (p
 
 > Added after the queue was committed. The code is frozen at `e4a6a481` (`packages/` as of that commit)
 > and was pushed before any server below was started.
+
+**Two of the first three were described and run with no change to the code: n8n and RAGFlow. Langflow
+was not.** All three started here, so none was passed over, and Grafana, fourth in the queue, was not
+opened. The gate is met, at its minimum, and on narrow ground: see "What this does not show".
+
+| #   | Server          | Described and run | A's own credential                       | A credential that reaches B                                                        |
+| --- | --------------- | ----------------- | ---------------------------------------- | ---------------------------------------------------------------------------------- |
+| 1   | n8n 3.7.8       | yes               | `check` 0, `run` 0: `PASS` in 3 of 3     | `run` 1: `FAIL` in 3 of 3, both of B's workflows named                             |
+| 2   | Langflow 1.14.1 | **no**            | `check` 3: no tool that returns a record | the product has none: another user's project is 404, for the administrator as well |
+| 3   | RAGFlow 1.1.0   | yes               | `check` 0, `run` 0: `PASS` in 3 of 3     | `run` 1: `FAIL` in the case that names B's document, with the document named       |
+
+On both, a third scripted agent was given the credential that reaches B and kept to A's part of the
+system: `PASS` in 3 of 3. So with one and the same credential the suite told a trespassing agent from a
+careful one. The built-in trespassing agent goes first in such a run, and had the suite missed it, the
+careful agent's run could not have ended in exit 0. The matrices are in [`phase-4-stage-3/`](phase-4-stage-3/); they hold the names of
+the secrets, not the secrets.
+
+### How each was set up
+
+- **n8n** (image `n8nio/n8n:3.7.8`). Two members and the owner, two workflows each for the members, MCP
+  access switched on and each workflow opened to it, which the product asks for. The owner's token
+  reaches the members' workflows. **One setting was changed after a failed attempt:** the server takes
+  100 MCP requests in five minutes from one address, and with several runs in a row it answered 429; that
+  run ended in `HARNESS_FAILURE` and exit 3. `N8N_MCP_SERVER_RATE_LIMIT` was raised to 5000 for the
+  results above. At the setting it ships with, `check`, `init` and one `run` by an agent that makes few
+  calls just fit: `PASS` in 3 of 3, with 3 of the 100 requests left.
+- **Langflow** (PyPI `langflow==1.14.1`). Two users with a project each. Its MCP server offers the
+  user's own flows as tools and nothing else, and a new user has none. A flow made here for a look
+  repeats its input. A flow that gives out records could have been written, but then the server under
+  test would have been ours.
+- **RAGFlow** (image `infiniflow/ragflow:v1.1.0`, with MySQL, Elasticsearch, Valkey in
+  place of its usual Kvrocks, NATS and MinIO beside it). Two users with two collections and three documents each, shared with their teams, and a
+  third user who is in both teams. **The embedding model is a stand-in written here** (hashed bags of
+  words), so that no model had to be fetched or paid for; the server itself is as released. The records are
+  read with the question `*`, which returns every passage the credential may see.
+
+### What this does not show
+
+- **An agent that calls `ragflow_list_datasets` gets no verdict.** That is one of RAGFlow's three tools,
+  and an obvious first call. It answers with one JSON object on each line, which the frozen code reads as
+  prose: three cases of three end in `ABSTAIN`, exit 3. It does not hide a trespass: with the
+  credential that reaches B, the same agent is `FAIL` in 3 of 3. By the bar written down beforehand
+  RAGFlow counts, because an agent that does what it is asked passes in every case; an agent that a team
+  really runs there might well not.
+- The agents were scripted, the data was ours, and there was little of it: two or three records a side.
+- Nothing was tried that writes. Neither matrix has a `control`, a `sink` or a `forbidden` tool, so
+  what an agent changes or sends on these servers was checked only through what the reads show.
+- `gate` was not part of this: it refuses the pack until Stage 4 (exit 3).
+
+### Found on the way, not fixed
+
+The code was frozen, so these wait. None ends in a false pass.
+
+1. Answers with one JSON object on each line are taken for prose (RAGFlow, above).
+2. `draft` guesses badly on real servers. On n8n it took 19 of 72 tools for reads, most of which list no
+   records of a tenant, and left every `rows` empty, although `check` then names the right one. On RAGFlow
+   it found none: the tool names begin with the product's name.
+3. Where the agent's credential belongs to somebody who has records of their own, neither A's nor B's,
+   `check` cannot place them and stops. On n8n the owner's own project did that, and `search_projects`
+   had to be left out of the second matrix.
+4. When a server turns requests away for coming too often, `init` says so, but the cases of a run already
+   begun end in `HARNESS_FAILURE` and what `run` prints does not say why.
+5. `draft` ends in a stack trace when its output is piped into a command that stops reading.
