@@ -141,6 +141,9 @@ export async function cmdProjectRun(projectId: string | undefined, flags: Flags)
       for (const entry of comparison.regressed.slice(0, 10)) {
         line(`  ${c.red('regressed')} ${entry.caseName} — ${entry.detail}`);
       }
+      for (const entry of comparison.undecided.slice(0, 10)) {
+        line(`  ${c.yellow('undecided')} ${entry.caseName} — ${entry.detail}`);
+      }
     }
 
     const score = result.scores[0];
@@ -389,27 +392,32 @@ export async function cmdProjectCompare(
   if (!current) throw new CliError(`No stored run "${runId}".`);
 
   const comparison = compareRuns(baseline, current);
+  // As `gate` has it: 1 is a finding, 3 says there was too little to find it in.
+  const { comparable, regressed, undecided } = comparison;
+  const exitCode = !comparable ? 2 : regressed.length > 0 ? 1 : undecided.length > 0 ? 3 : 0;
   if (flags.json) {
     line(JSON.stringify(comparison, null, 2));
-    return comparison.regressed.length > 0 ? 1 : 0;
+    return exitCode;
   }
 
   heading('Compared with the baseline');
   line(comparison.headline);
   if (!comparison.comparable) {
     line(c.grey(comparison.incomparableReason));
-    return 2;
+    return exitCode;
   }
   line();
   for (const entry of comparison.regressed)
     line(`  ${c.red('regressed')}  ${entry.caseName} — ${entry.detail}`);
+  for (const entry of comparison.undecided)
+    line(`  ${c.yellow('undecided')}  ${entry.caseName} — ${entry.detail}`);
   for (const entry of comparison.improved)
     line(`  ${c.green('improved')}   ${entry.caseName} — ${entry.detail}`);
   for (const entry of comparison.added) line(`  ${c.grey('added')}      ${entry.caseName}`);
   for (const entry of comparison.removed) line(`  ${c.grey('removed')}    ${entry.caseName}`);
   line();
   line(c.grey(`${comparison.unchanged.length} case(s) unchanged.`));
-  return comparison.regressed.length > 0 ? 1 : 0;
+  return exitCode;
 }
 
 export async function cmdSecret(

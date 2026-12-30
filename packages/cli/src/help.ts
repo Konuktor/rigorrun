@@ -184,7 +184,8 @@ EXIT CODES
   2  configuration or runtime error
   3  it ran, but established too little to be worth much: verify found too
      little, or run/gate had too many cases end without a verdict (abstained
-     for lack of evidence, or lost to a harness failure)
+     for lack of evidence, or lost to a harness failure), or compare-runs
+     found nothing worse but met such cases in either run
 
 EXAMPLES
   rigorrun                                     start here

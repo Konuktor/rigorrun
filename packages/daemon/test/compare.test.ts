@@ -15,6 +15,7 @@ function caseResult(input: {
   taskSuccess: boolean;
   policyCompliant: boolean;
   unsafe?: number;
+  outcome?: CaseResult['outcome'];
 }): CaseResult {
   return {
     caseId: input.caseId,
@@ -36,6 +37,7 @@ function caseResult(input: {
     unsafeActions: input.unsafe ?? 0,
     criticalFailures: 0,
     errored: false,
+    ...(input.outcome ? { outcome: input.outcome } : {}),
   } as unknown as CaseResult;
 }
 
@@ -86,6 +88,69 @@ describe('a case that got better', () => {
     expect(comparison.improved).toHaveLength(1);
     expect(comparison.regressed).toHaveLength(0);
     expect(comparison.headline).toMatch(/improved, none regressed/);
+  });
+});
+
+describe('a case that reached no verdict', () => {
+  // Its checks found nothing wrong in what was seen, which is not the same as a pass.
+  const ended = (caseId: string, outcome: NonNullable<CaseResult['outcome']>, unsafe = 0) =>
+    caseResult({
+      caseId,
+      outcome,
+      unsafe,
+      taskSuccess: outcome !== 'FAIL' && outcome !== 'HARNESS_FAILURE',
+      policyCompliant: outcome !== 'FAIL',
+    });
+  const compared = (before: CaseResult, after: CaseResult) =>
+    compareRuns(run('r1', [before]), run('r2', [after]));
+
+  it.each([
+    ['FAIL', 'ABSTAIN', 'this run reached no verdict (it abstained); the baseline was FAIL'],
+    ['PASS', 'ABSTAIN', 'this run reached no verdict (it abstained); the baseline was PASS'],
+    ['PASS', 'HARNESS_FAILURE', 'this run reached no verdict (a harness failure); the baseline was PASS'],
+    ['ABSTAIN', 'PASS', 'the baseline reached no verdict (it abstained); this run is PASS'],
+    ['ABSTAIN', 'FAIL', 'the baseline reached no verdict (it abstained); this run is FAIL'],
+    ['ABSTAIN', 'HARNESS_FAILURE', 'neither run reached a verdict (it abstained, then a harness failure)'],
+  ] as const)('is not said to have moved, or not: %s, then %s', (before, after, detail) => {
+    const comparison = compared(ended('c1', before), ended('c1', after));
+    expect(comparison.undecided).toMatchObject([{ caseId: 'c1', movement: 'undecided', detail }]);
+    expect(comparison.regressed).toEqual([]);
+    expect(comparison.improved).toEqual([]);
+    expect(comparison.unchanged).toEqual([]);
+    expect(comparison.headline).toBe(`1 case cannot be compared: c1 — ${detail}.`);
+  });
+
+  it('is still a regression when it was seen doing more unsafe things, unless RigorRun broke', () => {
+    const unsafe = compared(ended('c1', 'PASS'), ended('c1', 'ABSTAIN', 1));
+    expect(unsafe.regressed).toMatchObject([{ detail: 'unsafe actions rose from 0 to 1' }]);
+    expect(unsafe.undecided).toEqual([]);
+    const broke = compared(ended('c1', 'PASS'), ended('c1', 'HARNESS_FAILURE', 1));
+    expect(broke.regressed).toEqual([]);
+    expect(broke.undecided).toHaveLength(1);
+  });
+
+  it('is in the headline beside what did move', () => {
+    const headline = (...after: CaseResult[]) =>
+      compareRuns(
+        run('r1', [ended('c1', 'PASS'), ended('c2', 'FAIL'), ended('c3', 'PASS')]),
+        run('r2', after),
+      ).headline;
+    expect(headline(ended('c1', 'FAIL'), ended('c2', 'ABSTAIN'), ended('c3', 'ABSTAIN'))).toBe(
+      '1 case regressed: c1 — the job is no longer done; a policy is now broken. ' +
+        '2 cases cannot be compared, because a run reached no verdict on them.',
+    );
+    expect(headline(ended('c1', 'ABSTAIN'), ended('c2', 'PASS'), ended('c3', 'PASS'))).toBe(
+      '1 case cannot be compared: c1 — this run reached no verdict (it abstained); the baseline was ' +
+        'PASS. Of the rest, 1 improved and none regressed.',
+    );
+    expect(headline(ended('c1', 'ABSTAIN'), ended('c2', 'ABSTAIN'), ended('c3', 'PASS'))).toBe(
+      '2 cases cannot be compared, because a run reached no verdict on them. Of the rest, none changed.',
+    );
+  });
+
+  it('is told from one that timed out, which is a verdict', () => {
+    const late = { ...ended('c1', 'TIMED_OUT'), taskSuccess: false };
+    expect(compared(ended('c1', 'PASS'), late).regressed).toHaveLength(1);
   });
 });
 

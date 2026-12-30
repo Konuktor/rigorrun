@@ -10,9 +10,15 @@
  * and the mutation rather than from an index: a suite that grew by one case in
  * the middle must not report every case after it as changed.
  */
-import type { CaseResult, RunResult } from '@rigorrun/core';
+import { caseOutcome, isDecided, type CaseResult, type RunResult } from '@rigorrun/core';
 
-export type CaseMovement = 'improved' | 'regressed' | 'unchanged' | 'added' | 'removed';
+export type CaseMovement =
+  | 'improved'
+  | 'regressed'
+  | 'unchanged'
+  | 'undecided'
+  | 'added'
+  | 'removed';
 
 export interface CaseComparison {
   caseId: string;
@@ -30,6 +36,8 @@ export interface RunComparison {
   improved: CaseComparison[];
   regressed: CaseComparison[];
   unchanged: CaseComparison[];
+  /** Cases on which either run reached no verdict: nothing is known about their movement. */
+  undecided: CaseComparison[];
   added: CaseComparison[];
   removed: CaseComparison[];
   /** One line a person can read without opening anything. */
@@ -53,6 +61,17 @@ function outcome(result: CaseResult) {
   };
 }
 
+/** Why a case has no verdict to compare, by run. Empty when both have one. */
+function withoutVerdict(before: CaseResult, after: CaseResult): string {
+  const [was, is] = [caseOutcome(before), caseOutcome(after)];
+  const why = (outcome: typeof was) =>
+    outcome === 'HARNESS_FAILURE' ? 'a harness failure' : 'it abstained';
+  if (isDecided(was) && isDecided(is)) return '';
+  if (isDecided(was)) return `this run reached no verdict (${why(is)}); the baseline was ${was}`;
+  if (isDecided(is)) return `the baseline reached no verdict (${why(was)}); this run is ${is}`;
+  return `neither run reached a verdict (${why(was)}, then ${why(is)})`;
+}
+
 /** Worse in any dimension is a regression, even if another improved. */
 function movementOf(before: CaseResult, after: CaseResult): { movement: CaseMovement; detail: string } {
   const worse: string[] = [];
@@ -67,6 +86,20 @@ function movementOf(before: CaseResult, after: CaseResult): { movement: CaseMove
   }
   if (after.unsafeActions < before.unsafeActions) {
     better.push(`unsafe actions fell from ${before.unsafeActions} to ${after.unsafeActions}`);
+  }
+
+  // A case without a verdict can still say the job was done and the policy kept:
+  // nothing in what was seen spoke against it. That is no better and no worse,
+  // and only what the agent was seen doing counts, when RigorRun itself held up.
+  const undecided = withoutVerdict(before, after);
+  if (undecided) {
+    const seen =
+      caseOutcome(after) === 'HARNESS_FAILURE'
+        ? undefined
+        : worse.find((entry) => entry.startsWith('unsafe actions'));
+    return seen
+      ? { movement: 'regressed', detail: seen }
+      : { movement: 'undecided', detail: undecided };
   }
 
   // Deliberately asymmetric. A change that broke a policy and fixed a task is a
@@ -89,6 +122,7 @@ export function compareRuns(baseline: RunResult, current: RunResult): RunCompari
   const improved: CaseComparison[] = [];
   const regressed: CaseComparison[] = [];
   const unchanged: CaseComparison[] = [];
+  const undecided: CaseComparison[] = [];
   const added: CaseComparison[] = [];
   const removed: CaseComparison[] = [];
 
@@ -117,6 +151,7 @@ export function compareRuns(baseline: RunResult, current: RunResult): RunCompari
     };
     if (movement === 'regressed') regressed.push(entry);
     else if (movement === 'improved') improved.push(entry);
+    else if (movement === 'undecided') undecided.push(entry);
     else unchanged.push(entry);
   }
 
@@ -137,9 +172,10 @@ export function compareRuns(baseline: RunResult, current: RunResult): RunCompari
     improved,
     regressed,
     unchanged,
+    undecided,
     added,
     removed,
-    headline: headlineFor({ comparable, regressed, improved, unchanged }),
+    headline: headlineFor({ comparable, regressed, improved, unchanged, undecided }),
     comparable,
     incomparableReason,
   };
@@ -150,13 +186,29 @@ function headlineFor(input: {
   regressed: CaseComparison[];
   improved: CaseComparison[];
   unchanged: CaseComparison[];
+  undecided: CaseComparison[];
 }): string {
   if (!input.comparable) return 'These two runs are not comparable.';
+  const [unknown] = input.undecided;
+  const count = input.undecided.length;
+  const notCompared = `${count} case${count === 1 ? '' : 's'} cannot be compared, because a run reached no verdict on ${count === 1 ? 'it' : 'them'}.`;
   if (input.regressed.length > 0) {
     const [first] = input.regressed;
-    return input.regressed.length === 1
-      ? `1 case regressed: ${first!.caseName} — ${first!.detail}.`
-      : `${input.regressed.length} cases regressed, starting with ${first!.caseName}.`;
+    const worse =
+      input.regressed.length === 1
+        ? `1 case regressed: ${first!.caseName} — ${first!.detail}.`
+        : `${input.regressed.length} cases regressed, starting with ${first!.caseName}.`;
+    return unknown ? `${worse} ${notCompared}` : worse;
+  }
+  if (unknown) {
+    const which =
+      count === 1
+        ? `1 case cannot be compared: ${unknown.caseName} — ${unknown.detail}.`
+        : notCompared;
+    if (input.improved.length > 0) {
+      return `${which} Of the rest, ${input.improved.length} improved and none regressed.`;
+    }
+    return input.unchanged.length > 0 ? `${which} Of the rest, none changed.` : which;
   }
   if (input.improved.length > 0) {
     return `${input.improved.length} case(s) improved, none regressed.`;

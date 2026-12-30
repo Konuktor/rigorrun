@@ -833,6 +833,13 @@ function Comparison({ comparison }: { comparison: ComparisonView }) {
               <span className="text-muted">— {entry.detail}</span>
             </li>
           ))}
+          {comparison.undecided.map((entry) => (
+            <li key={entry.caseId} className="text-meta">
+              <span className="text-warn">undecided</span>{' '}
+              <span className="text-fg">{entry.caseName}</span>{' '}
+              <span className="text-muted">— {entry.detail}</span>
+            </li>
+          ))}
           {comparison.improved.map((entry) => (
             <li key={entry.caseId} className="text-meta">
               <span className="text-pass">improved</span>{' '}

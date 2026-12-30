@@ -14,6 +14,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import type { RunResult } from '@rigorrun/core';
 import { ProxyServer } from '@rigorrun/proxy';
 import { ProjectStore, Service } from '@rigorrun/daemon';
 import { defineAgent, serve } from '@rigorrun/agent-sdk';
@@ -199,6 +200,36 @@ describe('a regression, from the command line', () => {
     expect(code).toBe(1);
     expect(out).toMatch(/regressed/);
   }, 240_000);
+});
+
+describe('a case that reached no verdict, from the command line', () => {
+  it('is neither better nor worse, and is not exit 0', async () => {
+    const store = new ProjectStore(home);
+    const { baselineRunId } = await store.read(projectId);
+    const baseline = (await store.readRun<RunResult>(projectId, baselineRunId!))!;
+    const [first, ...rest] = baseline.caseResults;
+    const compared = async (runId: string, change: Partial<RunResult>, ...flags: string[]) => {
+      await store.writeRun(projectId, runId, { ...baseline, runId, ...change });
+      return cli('compare-runs', '--project', projectId, runId, '--home', home, ...flags);
+    };
+    const abstained = { caseResults: [{ ...first!, outcome: 'ABSTAIN' as const }, ...rest] };
+
+    expect((await compared('run_same', {})).code).toBe(0);
+
+    const { code, out } = await compared('run_abstained', abstained);
+    expect(code).toBe(3);
+    expect(out).toContain(`undecided  ${first!.caseName} — this run reached no verdict`);
+    expect(out).not.toContain('Nothing changed');
+
+    const json = await compared('run_abstained', abstained, '--json');
+    expect(json.code).toBe(3);
+    expect(JSON.parse(json.out)).toMatchObject({ undecided: [{ caseId: first!.caseId }] });
+
+    // Two different suites say nothing about the agent, in either form.
+    const other = { ...abstained, benchmarkHash: 'another' };
+    expect((await compared('run_other', other)).code).toBe(2);
+    expect((await compared('run_other', other, '--json')).code).toBe(2);
+  }, 60_000);
 });
 
 describe('secrets from the command line', () => {

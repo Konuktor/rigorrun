@@ -320,6 +320,8 @@ export interface ComparisonView {
   regressed: { caseId: string; caseName: string; detail: string }[];
   improved: { caseId: string; caseName: string; detail: string }[];
   unchanged: { caseId: string }[];
+  /** Cases on which either run reached no verdict. */
+  undecided: { caseId: string; caseName: string; detail: string }[];
   added: { caseId: string; caseName: string }[];
   removed: { caseId: string; caseName: string }[];
 }

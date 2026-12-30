@@ -8,7 +8,7 @@ description: What each RigorRun exit code means, and why a harness failure is ne
 1  the benchmark failed, the gate was not met, or a declaration was
    contradicted by what the server was observed to do
 2  configuration or runtime error
-3  verify only: it ran, but established too little to be worth much
+3  it ran, but established too little to be worth much
 ```
 
 ## Why 2 is separate from 1
@@ -28,5 +28,9 @@ failing agent.
 `rigorrun verify` can complete without establishing much: if only two of fourteen tools could be
 safely exercised, "nothing was contradicted" is true and close to meaningless. `3` says so rather
 than returning `0` and letting the number of tools go unread.
+
+`rigorrun gate` returns it when too many cases ended without a verdict, and `rigorrun compare-runs`
+when nothing got worse but one of the two runs reached no verdict on a case. Such a case is neither
+better nor worse than before; it is not known.
 
 Precedence is `2 > 1 > 3 > 0`.

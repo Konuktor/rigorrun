@@ -74,6 +74,13 @@
 
 ## Log
 
+- **2026-12-30 (late night, after stage 2)** — `compare-runs`, the lines after `run --project` and the
+  app no longer call a lost verdict an improvement. A case that failed and then reached no verdict was
+  "improved, none regressed", and one that passed was "nothing changed", both with exit 0. Such a case
+  is now listed as undecided, with the run that did not decide it, and the exit is 3. `--json` on two
+  different suites exits 2, as the text form already did; it was 0. Older than Phase 4, and true of
+  every pack. Found during stage 2, fixed on the founder's word.
+
 - **2026-12-30 (late night)** — **Phase 4, stage 2 done**, gate met on the Larch twin
   ([tasks/PHASE-4-PLAN.md](tasks/PHASE-4-PLAN.md), D-010). An agent that keeps its own code and token
   can now have its reads checked without an audit log: its MCP address is a gateway on this machine.
@@ -84,8 +91,7 @@
   agent that also uses it, on a server without an audit log; every result says so. Faults put into the
   code one at a time are each caught by a test, except that two needed a new test first. Three faults
   found on the way were older than this stage and are fixed: a check of sent text that read a shortened copy,
-  `gate` calling a run without a single verdict a failure, and `pass@1` of 100% for such a run. Found and not
-  fixed: `compare` calls a case that failed and now reaches no verdict "improved". Development checks
+  `gate` calling a run without a single verdict a failure, and `pass@1` of 100% for such a run. Development checks
   only; the clinic desk was not run (D8). `packages/` changed, the engine included, so no
   qualification covers this tree. Next: Stage 3 (`check`, a trespassing agent, two real servers), on the
   founder's "yes".
