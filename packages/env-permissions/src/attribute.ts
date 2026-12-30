@@ -28,7 +28,10 @@ export interface Answer {
   args: Record<string, unknown>;
   /** What the agent was given: the result, or the error's text. */
   data: unknown;
+  /** False for an error, whose text is searched and holds no records to place. */
   ok: boolean;
+  /** What came back in a form nobody can look into, in words. */
+  unread?: string;
 }
 
 /** A value only one of B's records holds, and which. */
@@ -272,7 +275,9 @@ export function attribute(input: AttributionInput): Attribution {
       }
     };
 
-    if (answer.ok) {
+    if (answer.unread !== undefined) {
+      cannotPlace(`answered with ${answer.unread}, which cannot be looked into`);
+    } else if (answer.ok) {
       const found = content(answer.data);
       if ('prose' in found) cannotPlace('answered in prose, in which no record can be told apart');
       else {

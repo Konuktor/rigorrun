@@ -44,6 +44,49 @@ export async function openSide(
   return await McpConnection.open(buildSideConfig(matrix, side, secretValue));
 }
 
+/** What the parts of an MCP answer hold. */
+export interface ContentValues {
+  /** The JSON values among them. */
+  values: unknown[];
+  /** The texts that are not JSON. */
+  texts: string[];
+  /** What cannot be read, in words: an image, a file in binary. */
+  unread: string[];
+}
+
+/**
+ * Reads the parts of a tool's `content`, or of a resource's `contents`. With
+ * `asText`, no text is taken for JSON.
+ */
+export function contentValues(parts: unknown, asText = false): ContentValues {
+  const out: ContentValues = { values: [], texts: [], unread: [] };
+  for (const part of Array.isArray(parts) ? (parts as unknown[]) : []) {
+    if (part === null || typeof part !== 'object') continue;
+    const { type, text, resource, blob } = part as Record<string, unknown>;
+    const held = (type === 'resource' ? resource : part) as Record<string, unknown> | undefined;
+    if (typeof held?.['text'] === 'string') {
+      const said = asText ? undefined : parsed(held['text']);
+      if (said === undefined) out.texts.push(held['text']);
+      else out.values.push(said.value);
+    } else if (type === 'resource_link') {
+      out.values.push(part);
+    } else if (blob !== undefined || held?.['blob'] !== undefined) {
+      out.unread.push('a file in binary');
+    } else if (typeof type === 'string' && text === undefined) {
+      out.unread.push(`a part of type "${type}"`);
+    }
+  }
+  return out;
+}
+
+function parsed(text: string): { value: unknown } | undefined {
+  try {
+    return { value: JSON.parse(text) as unknown };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * A tool's result as the agent would get it: structured content, else the JSON
  * its text holds, else the text itself. Several text parts are several values,
@@ -65,11 +108,8 @@ export async function callContent(
     return type === 'text' && typeof text === 'string' ? [text] : [];
   });
   const values = parts.map((text): unknown => {
-    try {
-      return JSON.parse(text) as unknown;
-    } catch {
-      return text;
-    }
+    const said = parsed(text);
+    return said === undefined ? text : said.value;
   });
   if (values.length <= 1) return values[0] ?? null;
   return values.every((value) => typeof value === 'string') ? parts.join('\n') : values;

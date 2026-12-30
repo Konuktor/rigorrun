@@ -27,9 +27,9 @@ const b = [
 ];
 
 const place = (data: unknown, extra: Partial<AttributionInput> & Partial<Answer> = {}) => {
-  const { tool = 'look', args = {}, ok = true, ...input } = extra;
+  const { tool = 'look', args = {}, ok = true, unread, ...input } = extra;
   return attribute({
-    answers: [{ tool, args, data, ok }],
+    answers: [{ tool, args, data, ok, ...(unread === undefined ? {} : { unread }) }],
     known: [...a, ...b],
     values: distinctValues(b, a, ['email'], []),
     tenant: { field: 'team', a: 'a', b: 'b' },
@@ -117,6 +117,15 @@ describe('what cannot be placed', () => {
     ]);
     expect(place('Nothing to show.').unplaced).toHaveLength(1);
     expect(place({ result: 'Nothing to show.' }).unplaced).toHaveLength(1);
+  });
+
+  it('is anything nobody can look into, unless the tool is declared shared', () => {
+    expect(place(null, { unread: 'a part of type "image"' }).unplaced).toEqual([
+      'look answered with a part of type "image", which cannot be looked into',
+    ]);
+    expect(
+      place(null, { unread: 'a file in binary', shared: { tools: ['look'] } }).unplaced,
+    ).toEqual([]);
   });
 
   it('is not said of an answer with no record in it, an error, a receipt, or what is shared', () => {

@@ -113,6 +113,7 @@ function heldTo(session: PackSession, projectSafety: SafetyMode): PackSession {
     simulated: session.simulated,
     ...(session.isolation ? { isolation: session.isolation } : {}),
     ...(session.completeRead === undefined ? {} : { completeRead: session.completeRead }),
+    ...(session.agentAddress === undefined ? {} : { agentAddress: session.agentAddress }),
     materialize: (recipe, ctx) => session.materialize(recipe, ctx),
     read: (scope) => session.read(scope),
     actions: () => session.actions(),
@@ -132,6 +133,8 @@ function heldTo(session: PackSession, projectSafety: SafetyMode): PackSession {
   };
   const reality = session.reality?.bind(session);
   if (reality) held.reality = reality;
+  const watch = session.watch?.bind(session);
+  if (watch) held.watch = watch;
   return held;
 }
 

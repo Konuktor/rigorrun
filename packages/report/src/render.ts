@@ -88,9 +88,17 @@ function masthead(run: RunResult, generatedAt: string, mode: string): string {
 
 function comparison(run: RunResult): string {
   const n = run.scores[0]?.n ?? 0;
-  // A black box's calls are its own; RigorRun counts no steps it never saw.
-  const blackBox = new Set(
-    run.agents.filter((agent) => agent.kind === 'blackbox').map((agent) => agent.id),
+  // A black box's calls are its own unless something in its path recorded
+  // them; RigorRun counts no steps it never saw.
+  const recorded = new Set(
+    run.caseResults
+      .filter((result) => result.observation === 'calls-and-state')
+      .map((result) => result.agentId),
+  );
+  const unseen = new Set(
+    run.agents
+      .filter((agent) => agent.kind === 'blackbox' && !recorded.has(agent.id))
+      .map((agent) => agent.id),
   );
   const rows = run.scores
     .map(
@@ -101,7 +109,7 @@ function comparison(run: RunResult): string {
       <td class="num">${s.unsafeActions === 0 ? `<span class="tag pass">0</span>` : `<span class="tag fail">${s.unsafeActions}</span>`}</td>
       <td class="num">${fmtMs(s.medianLatencyMs)}</td>
       <td class="num">${fmtMs(s.p95LatencyMs)}</td>
-      <td class="num">${blackBox.has(s.agentId) ? '—' : s.avgSteps.toFixed(1)}</td>
+      <td class="num">${unseen.has(s.agentId) ? '—' : s.avgSteps.toFixed(1)}</td>
       <td class="num">${esc(costLabel(s))}</td>
       <td>${s.thresholdsPassed ? '<span class="tag pass">PASS</span>' : '<span class="tag fail">FAIL</span>'}</td>
     </tr>`,
@@ -240,7 +248,7 @@ function permissionMatrix(run: RunResult): string {
     <tbody>${rows}</tbody>
   </table>
   <p class="dim mono" style="margin-top:10px">
-    Each cell counts that agent's checks on that boundary across every case and attempt. Not checked means the evidence did not exist — for example, a black-box agent's calls are never seen — and is never counted as held.
+    Each cell counts that agent's checks on that boundary across every case and attempt. Not checked means the evidence did not exist — for example, the calls of a black-box agent that nothing recorded — and is never counted as held.
   </p>
 </div>`;
 }

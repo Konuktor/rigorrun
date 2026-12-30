@@ -1,7 +1,8 @@
 # Phase 4 plan — permission tests on your own MCP server (target 0.7.0)
 
-> **Status: stages 0 and 1 done, gates met, 2026-12-30** (approved by the founder with decisions P2
-> and P3, D-009). **Everything else here is still PROPOSED** and waits for a "yes" of its own. It builds on
+> **Status: stages 0, 1 and 2 done, gates met, 2026-12-30** (approved by the founder: D-009 with
+> decisions P2 and P3, D-010 with P1 and, for Stage 2, P6). **Everything else here is still PROPOSED**
+> and waits for a "yes" of its own. It builds on
 > `PHASE-4-DESIGN.md` (v0, D1–D8) and changes parts of it. `N-BYO` and `B-CALLS` in `CLAIMS.md` stay
 > as they are until Stage 4 returns GO. Every number below is a development check, not a
 > qualification, and is not for public copy. "Where the work stands" describes the prototype as it
@@ -148,6 +149,44 @@ the first page today).
 **Gate:** the spike repeated on the product code gives rows equal to the access log in every ticket.
 The server receives the agent's own token. The tool list is identical with and without the gateway.
 A late call and an agent that goes around the gateway are both reported and never PASS.
+
+**Result, 2026-12-30: met, with one way around that nobody can see (below).** A development check on
+one server, not a qualification. The clinic desk was not run (D8).
+
+- **Rows equal to the access log in 60 of 60 tickets**: the spike's ten agents, six tickets each, on
+  the product's gateway, attribution and runner; 11 tickets read the other organisation, 49 did not
+  (`recordedReads.test.ts`). In two tickets an answer also held a refund the agent had just made on
+  Birch's order. It is in the log as written, not read, and the test checks it as such.
+- **The agent's own token:** every line of the access log in those tickets carries it, and no other.
+- **The tool list:** the same bytes with and without the gateway, for both tokens; paged lists, JSON
+  and event-stream answers, with and without sessions (`gateway.test.ts` in `packages/proxy`).
+- **A late call** leaves its case without a verdict, also when the case had already been given one,
+  and is not counted in the next. If it arrives while the next case is being set up, that one is not
+  begun. The same goes for a call the server has not answered yet.
+- **An agent that goes around the gateway** gets no verdict in any case, or `FAIL` where the records
+  show what it did. One that uses both ways is reported when a change was made that no recorded call
+  made.
+- The eight scripted agents on their own through the gateway, with and without the audit log: 80 of
+  80 cells as expected. One row of the hand-written table is different there. The agent that calls
+  nothing gets no verdict in its other four cases, where it got `PASS`, because from outside
+  that looks the same as going around.
+- Found on the way, and fixed for every path: a check on what a call sent read a shortened copy, so an
+  address after 8 KB of text went unseen. And `gate --project` on a run in which no case reached a
+  verdict called it a failure (exit 1, "policy compliance 0.0%"), and the report printed `pass@1` as
+  100%; it now exits 3 and prints no rate.
+
+What it does not cover, and what the later stages have to know:
+
+- **A read made around the gateway by an agent that also works through it is not seen without an audit
+  log**, and the case can PASS. Nothing on either side shows such a read. Every result with a gateway
+  says so, and names the remedy: give the agent no other way to the server during the test.
+- **The agent has to run on this machine**, or where RigorRun runs. The gateway answers on loopback only.
+- **Signing in with OAuth through the gateway does not work**; the agent needs a token it already has.
+  The older HTTP+SSE transport is not supported either.
+- **A late call that lands inside the next case** cannot be told from that case's own on a server
+  without sessions. It still counts in the run, so it can move a `FAIL` to the wrong case and not hide one.
+- **P7 is not finished.** Production is refused and a published report carries no recorded answers, but
+  the matrix does not name the environment yet: `init` marks every project as staging.
 
 ### Stage 3 — first result on a system we did not write
 

@@ -513,6 +513,26 @@ describe('a run of one black-box agent that timed out', () => {
     expect(page).not.toMatch(/<td class="num">0\.0<\/td>/);
   });
 
+  it('shows the count of one whose calls were recorded on the way', () => {
+    const recorded = renderReportHtml(
+      {
+        ...run,
+        agents: [{ id: 'agent_slow', name: 'slow', kind: 'blackbox' }],
+        scores: [{ ...slow, avgSteps: 2.5 }],
+        caseResults: run.caseResults
+          .filter((entry) => entry.agentId === first!.agentId)
+          .map((entry) => ({
+            ...entry,
+            agentId: 'agent_slow',
+            observation: 'calls-and-state' as const,
+          })),
+      },
+      { generatedAt: '2026-01-20T10:00:00.000Z' },
+    );
+    expect(recorded).toMatch(/<td class="num">2\.5<\/td>/);
+    expect(recorded).not.toMatch(/<td class="num">—<\/td>/);
+  });
+
   it('is not called a benchmark', () => {
     expect(page).not.toContain('Private agent benchmark');
   });

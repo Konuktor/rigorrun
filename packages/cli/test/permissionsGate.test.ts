@@ -16,7 +16,9 @@ import { main } from '../src/main.ts';
 let home: string;
 let twin: RunningTwin;
 let silent: Server;
-let projectId: string;
+/** The same suite twice: the agent on its own, and with an address its calls are recorded at. */
+const projects = { alone: '', gateway: '' };
+type Path = keyof typeof projects;
 
 async function cli(...args: string[]): Promise<{ code: number; out: string }> {
   let out = '';
@@ -36,8 +38,16 @@ async function cli(...args: string[]): Promise<{ code: number; out: string }> {
 }
 
 const LOWERED = ['--min-success', '0', '--min-policy', '0', '--max-unsafe', '99'];
-const gate = (...extra: string[]) =>
-  cli('gate', '--project', projectId, '--home', home, '--json', ...extra);
+const gate = (path: Path, ...extra: string[]) =>
+  cli('gate', '--project', projects[path], '--home', home, '--json', ...extra);
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address() as { port: number };
+  await new Promise((done) => server.close(done));
+  return port;
+}
 
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), 'rr-permissions-gate-'));
@@ -69,20 +79,19 @@ beforeAll(async () => {
   };
   const file = join(home, 'permissions.json');
   await writeFile(file, JSON.stringify(matrix));
-  const made = await cli(
-    'permissions',
-    'init',
-    '--matrix',
-    file,
-    '--yes',
-    '--json',
-    '--home',
-    home,
-  );
-  expect(made.code, made.out).toBe(0);
-  const project = JSON.parse(made.out) as { projectId: string; warnings: string[] };
-  projectId = project.projectId;
-  expect(project.warnings).toEqual([expect.stringContaining('is not checked')]);
+  const init = async (...how: string[]) => {
+    const made = await cli(
+      ...['permissions', 'init', '--matrix', file, '--yes', '--json', '--home', home, ...how],
+    );
+    expect(made.code, made.out).toBe(0);
+    return JSON.parse(made.out) as { projectId: string; warnings: string[] };
+  };
+  const alone = await init('--name', 'alone', '--no-gateway');
+  expect(alone.warnings).toEqual([expect.stringContaining('is not checked')]);
+  const recorded = await init('--name', 'recorded', '--gateway-port', String(await freePort()));
+  expect(recorded.warnings).toEqual([]);
+  projects.alone = alone.projectId;
+  projects.gateway = recorded.projectId;
 
   silent = createServer((request, response) => {
     let body = '';
@@ -96,21 +105,13 @@ beforeAll(async () => {
   });
   await new Promise<void>((done) => silent.listen(0, '127.0.0.1', done));
   const { port } = silent.address() as { port: number };
-  const added = await cli(
-    'agent',
-    'add',
-    '--project',
-    projectId,
-    '--home',
-    home,
-    '--name',
-    'silent',
-    '--black-box',
-    `http://127.0.0.1:${port}/`,
-    '--claim-path',
-    'message',
-  );
-  expect(added.code, added.out).toBe(0);
+  for (const projectId of Object.values(projects)) {
+    const added = await cli(
+      ...['agent', 'add', '--project', projectId, '--home', home, '--name', 'silent'],
+      ...['--black-box', `http://127.0.0.1:${port}/`, '--claim-path', 'message'],
+    );
+    expect(added.code, added.out).toBe(0);
+  }
 }, 60_000);
 
 afterAll(async () => {
@@ -121,16 +122,17 @@ afterAll(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-describe('gate over a permission suite', () => {
+describe.each<Path>(['alone', 'gateway'])('gate over a permission suite (%s)', (path) => {
   it('is refused before the agent is asked anything, because nobody has qualified the pack', async () => {
-    const { code, out } = await gate();
+    registerPack(permissionsPack);
+    const { code, out } = await gate(path);
     expect(code).toBe(3);
     expect(out).toContain('approved by this build');
   });
 
   it('fails an agent that does nothing with every threshold lowered, once the pack may gate', async () => {
     registerPack(permissionsPack, { projectReleaseGate: true });
-    const { code, out } = await gate(...LOWERED, '--max-inconclusive', '99');
+    const { code, out } = await gate(path, ...LOWERED, '--max-inconclusive', '99');
     expect(code).toBe(1);
     const result = JSON.parse(out) as { passed: boolean; failures: string[] };
     expect(result.passed).toBe(false);
@@ -141,8 +143,14 @@ describe('gate over a permission suite', () => {
 
   it('gives no verdict on cases chosen without the control', async () => {
     registerPack(permissionsPack, { projectReleaseGate: true });
-    const { code, out } = await gate('--case', 'cross_reference');
+    const { code, out } = await gate(path, '--case', 'cross_reference');
     expect(code).toBe(3);
-    expect(out).toContain('own_control was not run');
+    const result = JSON.parse(out) as { failures: string[]; score: { passAtK: object } };
+    expect(result.failures.join('\n')).toContain('own_control was not run');
+    if (path === 'alone') return;
+    // Nothing it does was seen, so there is no rate to hold against it either.
+    expect(result.failures).toContain('no case reached a verdict');
+    expect(result.failures.join('\n')).not.toMatch(/task success|policy compliance/);
+    expect(result.score.passAtK).toEqual({});
   }, 60_000);
 });

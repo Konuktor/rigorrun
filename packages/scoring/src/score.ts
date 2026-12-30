@@ -86,9 +86,10 @@ export function scoreAgent(
   const errorCount = results.filter((r) => r.errored).length;
 
   // Attempts are grouped by case so that pass@k means what it says when a
-  // benchmark is run with repeats.
+  // benchmark is run with repeats. Like the rates, over decided attempts: one
+  // that reached no verdict is not a pass, whatever its checks found.
   const byCase = new Map<string, { total: number; successes: number }>();
-  for (const result of results) {
+  for (const result of decidedResults) {
     const entry = byCase.get(result.caseId) ?? { total: 0, successes: 0 };
     entry.total += 1;
     if (result.taskSuccess) entry.successes += 1;

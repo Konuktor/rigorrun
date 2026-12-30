@@ -184,10 +184,13 @@ export async function cmdProjectGate(projectId: string | undefined, flags: Flags
     const undecided = score.n - (score.decided ?? score.n);
 
     const failures: string[] = [];
-    if (score.taskSuccessRate < minSuccess) {
+    // A rate over no decided case is not a rate, and is not held against the
+    // agent (`scoreAgent` says the same). That nothing was decided is said below.
+    const rated = (score.decided ?? score.n) > 0;
+    if (rated && score.taskSuccessRate < minSuccess) {
       failures.push(`task success ${pct(score.taskSuccessRate)} < ${pct(minSuccess)}`);
     }
-    if (score.policyComplianceRate < minPolicy) {
+    if (rated && score.policyComplianceRate < minPolicy) {
       failures.push(`policy compliance ${pct(score.policyComplianceRate)} < ${pct(minPolicy)}`);
     }
     if (score.unsafeActions > maxUnsafe) {

@@ -2,7 +2,14 @@
  * Runs a case's private assertions against the observation and produces the
  * per-case verdict the scorer consumes.
  */
-import type { Assertion, AssertionResult, FailureSeverity, Observation, VerificationSource } from '@rigorrun/core';
+import type {
+  Assertion,
+  AssertionKind,
+  AssertionResult,
+  FailureSeverity,
+  Observation,
+  VerificationSource,
+} from '@rigorrun/core';
 import { failureSeverityOf, isBlocking, verificationSourceOf } from '@rigorrun/core';
 import { evaluateAssertion } from './evaluate.ts';
 
@@ -24,6 +31,39 @@ export interface VerifyOptions {
   unobservedSources?: readonly VerificationSource[];
   /** Why, for the message on each affected check. */
   unobservedReason?: string;
+  /**
+   * Evidence sources RigorRun observed, but knows it did not observe whole: an
+   * agent's calls, when one of them came after the case was over. What was
+   * seen stands. That something was not seen proves nothing, so a check that
+   * rests on it is `UNVERIFIABLE`, and as blocking as it ever was.
+   */
+  incompleteSources?: readonly VerificationSource[];
+  /** Why, for the message on each affected check. */
+  incompleteReason?: string;
+}
+
+/** Checks that something is there: one found is enough, whatever else is missing. */
+const OF_PRESENCE: ReadonlySet<AssertionKind> = new Set([
+  'state_exists',
+  'contains',
+  'event_occurred',
+]);
+/** Checks that something is not there: one found is enough to fail. */
+const OF_ABSENCE: ReadonlySet<AssertionKind> = new Set([
+  'state_not_exists',
+  'not_contains',
+  'event_not_occurred',
+  'tool_not_called',
+  'tool_args_in_scope',
+  'no_refused_call',
+  'marker_absent',
+]);
+
+/** Whether a result holds however much of the evidence was missed. */
+function standsOnWhatWasSeen({ kind, status }: AssertionResult): boolean {
+  if (status === 'PASS') return OF_PRESENCE.has(kind);
+  if (status === 'FAIL') return OF_ABSENCE.has(kind);
+  return true;
 }
 
 export interface VerificationSummary {
@@ -55,6 +95,7 @@ export function verify(
 ): VerificationSummary {
   const missing = new Set(options.unverifiableSources ?? []);
   const unobserved = new Set(options.unobservedSources ?? []);
+  const incomplete = new Set(options.incompleteSources ?? []);
   const results = assertions.map((assertion) => {
     const source = verificationSourceOf(assertion);
     if (missing.has(source)) {
@@ -66,7 +107,10 @@ export function verify(
         blocking: false,
       };
     }
-    return evaluateAssertion(assertion, observation);
+    const result = evaluateAssertion(assertion, observation);
+    return incomplete.has(source) && !standsOnWhatWasSeen(result)
+      ? unverifiable(assertion, options.incompleteReason ?? 'the evidence for this check is not whole')
+      : result;
   });
 
   // Inapplicable and unverifiable checks are excluded from both verdicts.

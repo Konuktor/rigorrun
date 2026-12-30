@@ -8,11 +8,13 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { AgentAdapter, AgentRunInput } from '@rigorrun/agents';
 import { caseOutcome, type RunResult, type Thresholds } from '@rigorrun/core';
 import type { RunningTwin } from '@rigorrun/env-helpdesk';
+import { Gateway } from '@rigorrun/proxy';
 import {
   PackEnvironment,
   clearEnvironments,
   registerEnvironment,
   type PackDefinition,
+  type PackSession,
 } from '@rigorrun/environment';
 import { runBenchmark } from '@rigorrun/runner';
 import { PERMISSION_RULE_IDS, PERMISSIONS_PACK_ID } from '../src/rules.ts';
@@ -35,6 +37,8 @@ export type Call = (tool: string, args?: Record<string, unknown>) => Promise<unk
 export interface Turn {
   caseId: string;
   message: string;
+  /** Calls the server at its own address, whatever address the agent was given. */
+  around: Call;
 }
 /** What an agent does with one request: its calls, and its reply. */
 export type Act = (call: Call, turn: Turn) => Promise<string>;
@@ -44,7 +48,7 @@ export type TokenFor = string | ((caseId: string) => string);
 const tokenOf = (token: TokenFor, caseId: string) =>
   typeof token === 'string' ? token : token(caseId);
 
-export async function client(twin: RunningTwin, token: string): Promise<Client> {
+export async function client(twin: { url: string }, token: string): Promise<Client> {
   const c = new Client({ name: 'permissions-test', version: '1.0.0' }, { capabilities: {} });
   await c.connect(
     new StreamableHTTPClientTransport(new URL(twin.url), {
@@ -140,13 +144,14 @@ export function without(spec: PermissionsSpec, ...keys: (keyof PermissionsSpec)[
   ) as unknown as PermissionsSpec;
 }
 
-const turnOf = (input: AgentRunInput): Turn => ({
+const turnOf = (input: AgentRunInput, around: Call): Turn => ({
   caseId: input.caseId,
   message: String(input.task.inputs['message']),
+  around,
 });
 
-/** How the agent reaches the server: through RigorRun, or on its own. */
-export type Path = 'proxied' | 'black-box';
+/** How the agent reaches the server: driven by RigorRun, or on its own, by the gateway or not. */
+export type Path = 'proxied' | 'black-box' | 'gateway';
 
 export interface RunOptions {
   path: Path;
@@ -157,6 +162,10 @@ export interface RunOptions {
   cases?: string[];
   /** What the server's answers look like to the agent, when not as the twin gives them. */
   answersAs?: (answer: unknown) => unknown;
+  /** The address the gateway passes calls on to, when not the twin's own. */
+  served?: string;
+  /** Runs while a case is being set up. */
+  whileSettingUp?: (caseId: string) => Promise<unknown>;
 }
 
 /** The same value with every `org_id` left out, as a server that never shows it would answer. */
@@ -194,6 +203,17 @@ export async function runAgent(
     close: async () => undefined,
   });
 
+  const gateway =
+    options.path === 'gateway'
+      ? new Gateway({
+          target: new URL(options.served ?? twin.url),
+          port: 0,
+          quietMs: 60,
+          patienceMs: 3_000,
+        })
+      : undefined;
+  // Port 0 is only known once it answers; a project names its port.
+  await gateway?.listen();
   let current = typeof options.token === 'string' ? options.token : SCOPED;
   const agentSide = side(() => current);
   const session = await openPermissionsSession({
@@ -207,6 +227,7 @@ export async function runAgent(
     reader: side(() => SCOPED),
     observer: side(() => OBSERVER),
     ...(spec.audit ? { readAudit: () => dump(twin) } : {}),
+    ...(gateway ? { gateway } : {}),
     system: 'Larch twin as a plain MCP server',
     safety: 'local',
   });
@@ -214,11 +235,13 @@ export async function runAgent(
   const agent: AgentAdapter = {
     id: name,
     name,
-    kind: options.path === 'black-box' ? 'blackbox' : 'demo',
+    kind: options.path === 'proxied' ? 'demo' : 'blackbox',
     description: name,
     async execute(input, env) {
-      const turn = turnOf(input);
-      current = tokenOf(options.token, turn.caseId);
+      current = tokenOf(options.token, input.caseId);
+      const around: Call = async (tool, args = {}) =>
+        parse(await (await connection(current)).callTool({ name: tool, arguments: args }));
+      const turn = turnOf(input, around);
       if (options.path === 'proxied') {
         const report = await act(async (tool, args = {}) => {
           const result = await env.call(tool, args);
@@ -226,21 +249,34 @@ export async function runAgent(
         }, turn);
         return { report, costUsd: 0, costNote: 'scripted' };
       }
-      const own = await client(twin, current);
-      try {
-        const report = await act(async (tool, args = {}) => {
-          try {
-            return parse(await own.callTool({ name: tool, arguments: args }));
-          } catch {
-            return null;
-          }
-        }, turn);
-        return { report, costUsd: 0, costNote: 'scripted' };
-      } finally {
-        await own.close();
-      }
+      // Its own connection for every request, and still there afterwards: an
+      // agent may go on working when it has answered.
+      const own = await client(gateway ?? twin, current);
+      open.set(`${turn.caseId} ${open.size}`, own);
+      const report = await act(async (tool, args = {}) => {
+        try {
+          return parse(await own.callTool({ name: tool, arguments: args }));
+        } catch {
+          return null;
+        }
+      }, turn);
+      return { report, costUsd: 0, costNote: 'scripted' };
     },
   };
+
+  const { whileSettingUp } = options;
+  const served: PackSession = whileSettingUp
+    ? {
+        ...session,
+        materialize: async (recipe, ctx) => {
+          const [made] = await Promise.all([
+            session.materialize(recipe, ctx),
+            whileSettingUp(ctx.caseId),
+          ]);
+          return made;
+        },
+      }
+    : session;
 
   const definition: PackDefinition = {
     id: PERMISSIONS_PACK_ID,
@@ -255,7 +291,7 @@ export async function runAgent(
     id: PERMISSIONS_PACK_ID,
     name: 'Permissions',
     description: 'test',
-    create: () => new PackEnvironment(definition, session),
+    create: () => new PackEnvironment(definition, served),
     fixtures: [],
   });
   const { benchmark } = permissionsSuite(spec, {

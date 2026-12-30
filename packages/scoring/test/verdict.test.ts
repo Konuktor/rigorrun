@@ -54,6 +54,16 @@ describe('the verdict on a run with timeouts', () => {
   });
 });
 
+describe('pass@k', () => {
+  it('does not count an attempt that reached no verdict, though its checks found the work done', () => {
+    const undecided = { ...result('one', 'ABSTAIN'), taskSuccess: true };
+    const scored = (...results: CaseResult[]) =>
+      scoreAgent({ id: 'a', name: 'unseen' }, results, thresholds).passAtK;
+    expect(scored(undecided)).toEqual({});
+    expect(scored(undecided, result('one', 'FAIL'))).toEqual({ 'pass@1': 0 });
+  });
+});
+
 describe('the verdict on a run of one agent', () => {
   it('says that agent missed the bar, not that it was the best of a group of one', () => {
     const score = scoreAgent(

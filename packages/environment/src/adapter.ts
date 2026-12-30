@@ -50,6 +50,47 @@ export interface Reality {
   lines: string[];
 }
 
+/** One call an agent made on its own, as something in its path recorded it. */
+export interface WatchedCall {
+  tool: string;
+  args: Record<string, unknown>;
+  /** When it arrived, in milliseconds since the epoch. */
+  at: number;
+  ok: boolean;
+  /** What the agent was given. */
+  result?: unknown;
+  error?: string;
+}
+
+/** Why the calls seen in a case are not all there is to know. */
+export interface CallGap {
+  /** A stable name for reports and filters. */
+  id: string;
+  reason: string;
+}
+
+/**
+ * The calls of one case, made by an agent RigorRun does not drive.
+ *
+ * What was seen counts against the agent whatever else is missing. That
+ * something was *not* seen proves nothing while there is a gap.
+ */
+export interface CallWatch {
+  /**
+   * The agent has answered or run out of time, and no later call is this
+   * case's. Resolves once the calls it made have their answers.
+   */
+  end(): Promise<void>;
+  calls(): WatchedCall[];
+  /**
+   * May turn from nothing to a gap after the case was read: a call can arrive
+   * later still, and only then is it known that the agent was not done.
+   */
+  gap(): CallGap | undefined;
+  /** The run is over: gives back what was held to see the calls, such as an address. */
+  release?(): Promise<void>;
+}
+
 export interface ActionResult {
   ok: boolean;
   data?: unknown;
@@ -204,6 +245,13 @@ export interface EnvironmentAdapter {
    * world to be judged in, which is a harness failure and never the agent's.
    */
   materialize?(seed: { recipe?: unknown }, ctx: PackCaseContext): Promise<MaterializedCase>;
+
+  /**
+   * Starts recording the calls an agent makes on its own, from the moment
+   * before it is given the case. `undefined` when nothing stands in its path.
+   * A throw means the case cannot be begun, which is never the agent's doing.
+   */
+  watchCalls?(): Promise<CallWatch | undefined>;
 
   /**
    * The system's own account of what the case ended with, given the states

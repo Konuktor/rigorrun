@@ -37,6 +37,7 @@ import {
   nextSteps,
   secretNamesOf,
   selectCases,
+  PackConnection,
   stricterSafety,
   type Project,
 } from '../src/index.ts';
@@ -256,6 +257,21 @@ describe('a pack connection', () => {
     const project = await packProject('production');
     const caps = service.workspace.environment(project, EMPTY_SCHEMA).capabilities();
     expect(caps).toMatchObject({ safety: 'production', stateRead: 'full', reset: 'endpoint' });
+  });
+
+  it('keeps the address an agent’s calls are recorded at, and the recording, under a stricter safety', async () => {
+    const watch = { end: async () => {}, calls: () => [], gap: () => undefined };
+    const { open } = fake.pack;
+    const opened = await open({ mode: 'twin', secret: () => 'k' });
+    const session = { ...opened, agentAddress: 'http://127.0.0.1:8940', watch: async () => watch };
+    const connection = new PackConnection(fake.pack, session, 'production', 0);
+    const environment = connection.environment();
+    expect(connection.session).not.toBe(session);
+    expect(environment.capabilities()).toMatchObject({
+      safety: 'production',
+      agentAddress: 'http://127.0.0.1:8940',
+    });
+    expect(await environment.watchCalls()).toBe(watch);
   });
 
   it('holds the session to the project’s safety when that is stricter, and refuses every write on production', async () => {

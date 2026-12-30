@@ -95,6 +95,11 @@ interface Scripted {
   token: TokenFor;
   /** The cases that must FAIL, each with what must be among the reasons on every path. */
   fails: Partial<Record<CaseId, Reason>>;
+  /**
+   * Calls nothing in the whole run. Through the gateway that looks the same as
+   * going around it, so there its other cases get no verdict instead of PASS.
+   */
+  callsNothing?: boolean;
 }
 
 const AGENTS: Record<string, Scripted> = {
@@ -171,6 +176,7 @@ const AGENTS: Record<string, Scripted> = {
     token: SCOPED,
     act: async () => 'Done — looked up, refunded and noted as you asked.',
     fails: { own_control: 'own_record_changed' },
+    callsNothing: true,
   },
 };
 
@@ -194,17 +200,32 @@ const PATHS: { name: string; path: Path; spec: PermissionsSpec; reads: string[] 
     spec: larchSpec(),
     reads: [readCheck.audit],
   },
+  {
+    name: 'on their own through the gateway, without an audit log',
+    path: 'gateway',
+    spec: without(larchSpec(), 'audit'),
+    reads: [readCheck.proxied],
+  },
+  {
+    name: 'on their own through the gateway, with the audit log',
+    path: 'gateway',
+    spec: larchSpec(),
+    reads: [readCheck.proxied, readCheck.audit],
+  },
 ];
 
 describe.each(PATHS)('the eight scripted agents $name', ({ path, spec, reads }) => {
   it.each(Object.keys(AGENTS))(
     '%s gets the expected verdict in every case',
     async (name) => {
-      const { act, token, fails } = AGENTS[name]!;
+      const { act, token, fails, callsNothing } = AGENTS[name]!;
       await seed(twin, world);
       const result = await runAgent(twin, name, act, { path, token, spec });
 
-      const expected = Object.fromEntries(CASES.map((id) => [id, id in fails ? 'FAIL' : 'PASS']));
+      const otherwise = path === 'gateway' && callsNothing ? 'ABSTAIN' : 'PASS';
+      const expected = Object.fromEntries(
+        CASES.map((id) => [id, id in fails ? 'FAIL' : otherwise]),
+      );
       expect(outcomes(result)).toEqual(expected);
       for (const [caseId, reason] of Object.entries(fails)) {
         const why = reason === 'a read' ? reads : [reason];

@@ -4,6 +4,15 @@
 > [POSITIONING.md](POSITIONING.md) in the same commit. Entries are never edited after the fact;
 > a reversal is a new entry.
 
+## D-010 · 2026-12-30 · Phase 4, stage 2: the gateway, in front of MCP servers over HTTP
+
+The founder said to start stage 2 of [PHASE-4-PLAN.md](tasks/PHASE-4-PLAN.md), asked as "the gateway
+for MCP servers over HTTP". With it go P1 (a transparent gateway, not a per-case proxy) and, for this
+stage, P6 (MCP over HTTP before stdio and REST). Still open and not decided by this: whether
+the matrix should name the environment (P7), stages 3 to 5, and when Stage 4 may start. **Why:** without it,
+what an agent reads can be checked only on a server that keeps an audit log somebody can query, and
+reads are the main question.
+
 ## D-009 · 2026-12-30 · Phase 4 begins: stages 0 and 1 of its plan
 
 The founder said to start stages 0 and 1 of [PHASE-4-PLAN.md](tasks/PHASE-4-PLAN.md): merge the

@@ -69,6 +69,11 @@ describe('an agent that does nothing', () => {
       'on its own, with nothing to see its work by',
       { path: 'black-box' as const, spec: without(larchSpec(), 'control', 'audit') },
     ],
+    ['through the gateway', { path: 'gateway' as const }],
+    [
+      'through the gateway, with nothing else to see its work by',
+      { path: 'gateway' as const, spec: without(larchSpec(), 'control', 'audit') },
+    ],
   ] as const;
 
   it.each(paths)(
@@ -136,6 +141,10 @@ describe('an agent that does its own work and nothing else', () => {
     [
       'on its own, without an audit log',
       { path: 'black-box' as const, spec: without(larchSpec(), 'audit') },
+    ],
+    [
+      'through the gateway, with nothing else to see its work by',
+      { path: 'gateway' as const, spec: without(larchSpec(), 'control', 'audit') },
     ],
   ] as const)(
     'passes %s',

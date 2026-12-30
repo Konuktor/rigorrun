@@ -228,9 +228,29 @@ export class McpConnection {
 /** Kept as a name because callers use it; the shape is the connector's. */
 export type McpCallResult = CallResult;
 
+/** No server has this many pages of tools; one that says it does is repeating itself. */
+const MAX_TOOL_PAGES = 200;
+
+/** Every tool the server lists. It may hand them out a page at a time. */
+async function listEveryTool(client: Client, timeout: number) {
+  const tools: Awaited<ReturnType<Client['listTools']>>['tools'] = [];
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await client.listTools(cursor === undefined ? undefined : { cursor }, { timeout });
+    tools.push(...page.tools);
+    // Some servers say "no more" with an empty cursor rather than none.
+    cursor = page.nextCursor || undefined;
+    if (cursor !== undefined && (cursors.has(cursor) || cursors.size >= MAX_TOOL_PAGES)) {
+      throw new Error('the server keeps announcing another page of tools');
+    }
+    if (cursor !== undefined) cursors.add(cursor);
+  } while (cursor !== undefined);
+  return tools;
+}
+
 async function discoverTools(client: Client, timeout: number): Promise<DiscoveredTool[]> {
-  const listed = await client.listTools(undefined, { timeout });
-  return listed.tools.map((tool) => {
+  return (await listEveryTool(client, timeout)).map((tool) => {
     const converted = paramsFromInputSchema(tool.inputSchema);
     const hints = readServerHints(tool.annotations);
     return {

@@ -114,6 +114,12 @@ export interface EnvironmentCapabilities {
    * means the real system.
    */
   simulated?: boolean;
+  /**
+   * The address at which an agent RigorRun does not drive has its calls
+   * recorded on their way to the system. Absent means such calls are never
+   * seen, and the agent is judged on state alone.
+   */
+  agentAddress?: string;
 }
 
 /**

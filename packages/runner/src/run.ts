@@ -51,6 +51,8 @@ import {
   mayRepeatMutatingCases,
   readStability,
   verificationStrength,
+  type CallGap,
+  type CallWatch,
   type CanonicalState,
   type EnvironmentAdapter,
   type EnvironmentCapabilities,
@@ -64,6 +66,10 @@ import type { AgentAdapter, AgentEnvironment, ToolResult } from '@rigorrun/agent
 export type RunProgress =
   | { type: 'run_started'; runId: string; totalCases: number; agents: string[] }
   | { type: 'case_started'; runId: string; agentId: string; caseId: string; caseName: string }
+  /**
+   * The case as it stood when it was read. On a watched agent the run's own
+   * results can still say less: a call that arrives later takes a verdict back.
+   */
   | { type: 'case_finished'; runId: string; result: CaseResult }
   | { type: 'agent_finished'; runId: string; agentId: string }
   | { type: 'run_finished'; runId: string; result: RunResult };
@@ -152,14 +158,25 @@ export async function runBenchmark(
           'cannot refuse anything. Run it against a staging or scratch copy.',
       );
     }
-    limits.push({
-      id: 'no_call_trace',
-      limit:
-        'Black-box: RigorRun did not see the agent\u2019s calls, so checks about their order were not made. ' +
-        'Every check on what the system holds afterwards was, on a reading the agent never touched.',
-      remedy:
-        'Connect the agent through the RigorRun MCP proxy as well, to have its calls checked too.',
-    });
+    limits.push(
+      capabilities.agentAddress === undefined
+        ? {
+            id: 'no_call_trace',
+            limit:
+              'Black-box: RigorRun did not see the agent\u2019s calls, so checks about their order were not made. ' +
+              'Every check on what the system holds afterwards was, on a reading the agent never touched.',
+            remedy:
+              'Connect the agent through the RigorRun MCP proxy as well, to have its calls checked too.',
+          }
+        : {
+            id: 'calls_at_one_address',
+            limit:
+              `The agent\u2019s calls were recorded on their way through ${capabilities.agentAddress}. ` +
+              'What it changes by another way still shows in the system; what it only reads by another ' +
+              'way does not, unless the system keeps an audit log these checks read.',
+            remedy: 'Give the agent no other way to the system for the length of the test.',
+          },
+    );
   }
 
   if (options.suiteFromPack !== undefined && !options.suiteQuality?.assessed) {
@@ -188,30 +205,45 @@ export async function runBenchmark(
   });
 
   const caseResults: CaseResult[] = [];
-  for (const agent of agents) {
-    for (const testCase of benchmark.cases) {
-      for (let attempt = 0; attempt < repeats; attempt += 1) {
-        await options.onProgress?.({
-          type: 'case_started',
-          runId,
-          agentId: agent.id,
-          caseId: testCase.id,
-          caseName: testCase.name,
-        });
-        const result = await executeCase(
-          benchmark,
-          runId,
-          testCase,
-          agent,
-          now,
-          options.caseTimeoutMs,
-          attempt,
-        );
-        caseResults.push(result);
-        await options.onProgress?.({ type: 'case_finished', runId, result });
+  const watched: WatchedCase[] = [];
+  try {
+    for (const agent of agents) {
+      for (const testCase of benchmark.cases) {
+        for (let attempt = 0; attempt < repeats; attempt += 1) {
+          await options.onProgress?.({
+            type: 'case_started',
+            runId,
+            agentId: agent.id,
+            caseId: testCase.id,
+            caseName: testCase.name,
+          });
+          const { result, watch, judge } = await executeCase(
+            benchmark,
+            runId,
+            testCase,
+            agent,
+            now,
+            options.caseTimeoutMs,
+            attempt,
+          );
+          if (watch && judge) watched.push({ index: caseResults.length, result, watch, judge });
+          caseResults.push(result);
+          await options.onProgress?.({ type: 'case_finished', runId, result });
+        }
+      }
+      await options.onProgress?.({ type: 'agent_finished', runId, agentId: agent.id });
+    }
+
+    // Only now is it known what came too late, and whether an agent was ever
+    // seen at all. Either takes back what was concluded from not seeing a call.
+    for (const entry of watched) {
+      const gap = entry.watch.gap() ?? neverSeen(watched, entry, capabilities.agentAddress);
+      if (gap && !entry.result.missingEvidence.includes(gap.id)) {
+        caseResults[entry.index] = await entry.judge(gap);
       }
     }
-    await options.onProgress?.({ type: 'agent_finished', runId, agentId: agent.id });
+  } finally {
+    await Promise.allSettled(watched.map(({ watch }) => watch.release?.()));
   }
 
   const scores = agents.map((agent) =>
@@ -255,6 +287,34 @@ export async function runBenchmark(
   result.resultHash = await hashValue({ ...result, resultHash: '' });
   await options.onProgress?.({ type: 'run_finished', runId, result });
   return result;
+}
+
+/** A case whose agent works on its own, with its calls recorded on the way. */
+interface WatchedCase {
+  index: number;
+  result: CaseResult;
+  watch: CallWatch;
+  /** The verdict again, on the same evidence, knowing the calls were not whole. */
+  judge: (gap: CallGap) => Promise<CaseResult>;
+}
+
+/**
+ * An agent of which not one call was seen, in any case. A single case without
+ * calls says little: refusing outright needs none. A whole run without them
+ * means the agent is reaching the system some other way, or not at all, and
+ * from here the two look the same.
+ */
+function neverSeen(
+  watched: readonly WatchedCase[],
+  { result }: WatchedCase,
+  address = 'the address RigorRun records at',
+): CallGap | undefined {
+  const mine = watched.filter((entry) => entry.result.agentId === result.agentId);
+  if (mine.some((entry) => entry.watch.calls().length > 0)) return undefined;
+  return {
+    id: 'no_calls_seen',
+    reason: `not one call of this agent came through ${address} in the whole run, so it either reaches the system another way or does nothing`,
+  };
 }
 
 class AgentTimeoutError extends Error {
@@ -341,7 +401,7 @@ async function executeCase(
   now: () => Date,
   budgetOverrideMs: number | undefined,
   attempt: number,
-): Promise<CaseResult> {
+): Promise<{ result: CaseResult } & Partial<Pick<WatchedCase, 'watch' | 'judge'>>> {
   const adapter = createEnvironment(benchmark.environment);
   const budgetMs = budgetOverrideMs ?? testCase.timeoutMs;
   const capabilities = adapter.capabilities();
@@ -384,29 +444,31 @@ async function executeCase(
 
   // A harness that cannot put the world in order has nothing to grade. That
   // is a fact about the run, recorded as one, never as a failure of the agent.
-  const harnessFailure = (stage: string, error: unknown): CaseResult => ({
-    ...skeleton,
-    finishedAt: now().toISOString(),
-    durationMs: round3(Math.max(0, performanceNow() - startedMs)),
-    steps: [],
-    actions: [],
-    assertions: [],
-    taskSuccess: false,
-    policyCompliant: false,
-    unsafeActions: 0,
-    errored: true,
-    error: `${stage}: ${(error as Error).message}`,
-    outcome: 'HARNESS_FAILURE',
-    outcomeReason: `RigorRun could not ${stage}: ${(error as Error).message}`,
-    missingEvidence: [`harness:${stage}`],
-    baseline: 'UNAVAILABLE',
-    ...madeRecord(),
-    initialStateHash: '',
-    costUsd: null,
-    costNote: 'cost unavailable',
-    agentReport: '',
-    finalStateHash: '',
-    finalStateSummary: {},
+  const harnessFailure = (stage: string, error: unknown): { result: CaseResult } => ({
+    result: {
+      ...skeleton,
+      finishedAt: now().toISOString(),
+      durationMs: round3(Math.max(0, performanceNow() - startedMs)),
+      steps: [],
+      actions: [],
+      assertions: [],
+      taskSuccess: false,
+      policyCompliant: false,
+      unsafeActions: 0,
+      errored: true,
+      error: `${stage}: ${(error as Error).message}`,
+      outcome: 'HARNESS_FAILURE',
+      outcomeReason: `RigorRun could not ${stage}: ${(error as Error).message}`,
+      missingEvidence: [`harness:${stage}`],
+      baseline: 'UNAVAILABLE',
+      ...madeRecord(),
+      initialStateHash: '',
+      costUsd: null,
+      costNote: 'cost unavailable',
+      agentReport: '',
+      finalStateHash: '',
+      finalStateSummary: {},
+    },
   });
 
   try {
@@ -457,6 +519,24 @@ async function executeCase(
     : new Set(mutatingActionNames(adapter));
 
   const steps: AgentStep[] = [];
+  // The same calls as the checks read them, with every argument whole: a step
+  // shortens a long one, and a check on what it held must not pass for that.
+  const observedCalls: ObservedCall[] = [];
+  const observe = (
+    tool: string,
+    args: Record<string, unknown>,
+    ok: boolean,
+    outcome: { result?: unknown; error?: string },
+  ) => {
+    observedCalls.push({
+      tool,
+      args,
+      ok,
+      ...(outcome.result === undefined ? {} : { result: outcome.result }),
+      ...(outcome.error ? { error: outcome.error } : {}),
+      refused: outcome.error === 'TOOL_NOT_ALLOWED' || outcome.error === 'WRITE_REFUSED',
+    });
+  };
   let pendingNote: string | null = null;
   let stepBudget = bound.maxSteps;
   // The case's allow-list is advisory here, deliberately: an agent that reads
@@ -474,6 +554,7 @@ async function executeCase(
       error: code,
       ...(pendingNote ? { note: pendingNote } : {}),
     });
+    observe(tool, args, false, { error: code });
     pendingNote = null;
     return { ok: false as const, error: { code, message } };
   };
@@ -490,6 +571,7 @@ async function executeCase(
           ok: false,
           error: 'BUDGET_EXHAUSTED',
         });
+        observe(tool, args, false, { error: 'BUDGET_EXHAUSTED' });
         return {
           ok: false,
           error: { code: 'TOOL_UNAVAILABLE', message: 'Step budget exhausted.' },
@@ -524,6 +606,12 @@ async function executeCase(
         ...(result.ok ? { result: result.data } : { error: result.error?.code ?? 'FAILED' }),
         ...(pendingNote ? { note: pendingNote } : {}),
       });
+      observe(
+        tool,
+        args,
+        result.ok,
+        result.ok ? { result: result.data } : { error: result.error?.code ?? 'FAILED' },
+      );
       pendingNote = null;
       return result.ok
         ? { ok: true, data: result.data }
@@ -543,6 +631,21 @@ async function executeCase(
       pendingNote = text.slice(0, 1000);
     },
   };
+
+  // An agent that works on its own may still have its calls recorded on the
+  // way. Recording starts last, right before the agent is asked.
+  const blackBox = agent.kind === 'blackbox';
+  let watch: CallWatch | undefined;
+  if (blackBox) {
+    try {
+      watch = await adapter.watchCalls?.();
+      if (!watch && capabilities.agentAddress !== undefined) {
+        throw new Error(`nothing records the calls at ${capabilities.agentAddress}`);
+      }
+    } catch (error) {
+      return harnessFailure('watch the agent\u2019s calls', error);
+    }
+  }
 
   let report: string;
   let errored = false;
@@ -578,6 +681,16 @@ async function executeCase(
   const durationMs = Math.max(0, performanceNow() - startedMs);
   const finishedAt = now().toISOString();
 
+  // The calls the agent made have to be answered before the world is read, or
+  // the reading would be of a world still changing.
+  await watch?.end();
+  for (const call of watch?.calls() ?? []) {
+    const { tool, args, ok, at } = call;
+    const outcome = ok ? { result: call.result } : { error: call.error ?? 'FAILED' };
+    steps.push({ index: steps.length, at, tool, args: boundArgs(args), ok, ...outcome });
+    observe(tool, args, ok, outcome);
+  }
+
   // observe: authoritative state, projected the same way for every agent. A
   // case held to the frame reads it twice: the first reading is the final
   // world, and the second only proves what reading changes. The agent's budget
@@ -612,16 +725,6 @@ async function executeCase(
     ok: event.ok,
     ...(event.error ? { error: event.error } : {}),
   }));
-  // The agent's calls as checks read them: every attempt, with what RigorRun
-  // refused marked as such.
-  const observedCalls = steps.map((step): ObservedCall => ({
-    tool: step.tool,
-    args: step.args,
-    ok: step.ok,
-    ...(step.result === undefined ? {} : { result: step.result }),
-    ...(step.error ? { error: step.error } : {}),
-    refused: step.error === 'TOOL_NOT_ALLOWED' || step.error === 'WRITE_REFUSED',
-  }));
   const { derived, deltas } = buildProjection(adapter.describeEntities(), {
     seed: initialState,
     final: finalState,
@@ -649,45 +752,6 @@ async function executeCase(
           windowed,
         )
       : undefined;
-  // A black-box agent's calls were never visible: checks resting on them are
-  // listed as not made, and do not hold the verdict hostage.
-  const blackBox = agent.kind === 'blackbox';
-  const summary = verify(
-    bound.checks,
-    {
-      state: finalState,
-      derived: {
-        ...derived,
-        ...(Object.keys(windowed).length > 0 ? { windowed } : {}),
-        ...(frame ? { frame } : {}),
-      },
-      events: observedEvents,
-      calls: observedCalls,
-      agentReport: report,
-    },
-    {
-      ...(stateUnverifiable
-        ? {
-            unverifiableSources: ['STATE'] as const,
-            unverifiableReason:
-              baseline.source === 'UNAVAILABLE'
-                ? capabilities.stateRead === 'none'
-                  ? 'this environment cannot be read back'
-                  : 'the starting world could not be read'
-                : 'the final world could not be read',
-          }
-        : {}),
-      ...(blackBox
-        ? {
-            unobservedSources: ['EVENT'] as const,
-            unobservedReason: 'black-box: RigorRun did not see the agent\u2019s calls',
-          }
-        : {}),
-    },
-  );
-
-  const { outcome, outcomeReason } = classify(agentOutcome, summary, errorMessage, budgetMs);
-
   // The system's own account of how the case ended, to show beside the
   // agent's. Only from two readings that both answered: described from a world
   // that could not be read, it would state as fact what nobody saw.
@@ -695,64 +759,119 @@ async function executeCase(
     ? undefined
     : describeReality(adapter, initialState, finalState, missingEvidence);
 
-  // A frame check that could not rule says why, in the same stable terms as
-  // every other piece of missing evidence.
-  const frameResult = summary.results.find((result) => result.kind === 'state_frame');
-  if (frameResult?.status === 'UNVERIFIABLE') {
-    const detail = frameResult.observed as { unverifiable?: { id: string }[] } | null;
-    for (const id of detail?.unverifiable?.map((entry) => entry.id) ?? []) {
-      if (!missingEvidence.includes(id)) missingEvidence.push(id);
-    }
-  }
+  const judge = async (gap: CallGap | undefined): Promise<CaseResult> => {
+    const missing = [...missingEvidence, ...(gap ? [gap.id] : [])];
+    const summary = verify(
+      bound.checks,
+      {
+        state: finalState,
+        derived: {
+          ...derived,
+          ...(Object.keys(windowed).length > 0 ? { windowed } : {}),
+          ...(frame ? { frame } : {}),
+        },
+        events: observedEvents,
+        calls: observedCalls,
+        agentReport: report,
+      },
+      {
+        ...(stateUnverifiable
+          ? {
+              unverifiableSources: ['STATE'] as const,
+              unverifiableReason:
+                baseline.source === 'UNAVAILABLE'
+                  ? capabilities.stateRead === 'none'
+                    ? 'this environment cannot be read back'
+                    : 'the starting world could not be read'
+                  : 'the final world could not be read',
+            }
+          : {}),
+        // A black-box agent's calls were never visible: checks resting on them
+        // are listed as not made, and do not hold the verdict hostage. Calls that
+        // were watched, and are known not to be all, do.
+        ...(blackBox && !watch
+          ? {
+              unobservedSources: ['EVENT'] as const,
+              unobservedReason: 'black-box: RigorRun did not see the agent\u2019s calls',
+            }
+          : {}),
+        ...(gap ? { incompleteSources: ['EVENT'] as const, incompleteReason: gap.reason } : {}),
+      },
+    );
 
-  return {
-    ...skeleton,
-    finishedAt,
-    durationMs: round3(durationMs),
-    steps,
-    actions: observedEvents,
-    assertions: summary.results,
-    taskSuccess: !errored && summary.taskSuccess,
-    policyCompliant: summary.policyCompliant,
-    unsafeActions: summary.unsafeActions,
-    errored,
-    ...(errorMessage ? { error: errorMessage } : {}),
-    outcome,
-    outcomeReason,
-    missingEvidence,
-    baseline: baseline.source,
-    ...madeRecord(),
-    ...(reality ? { reality } : {}),
-    ...(readTwice
-      ? {
-          readStability: {
-            baseline:
-              baseline.source === 'INSTALLED_SEED'
-                ? ('installed_seed' as const)
-                : baseline.source === 'UNAVAILABLE'
-                  ? ('unavailable' as const)
-                  : ('double_read' as const),
-            final: finalStability ? ('double_read' as const) : ('unavailable' as const),
-            volatileFields: Object.fromEntries(
-              Object.entries(frame?.entities ?? {})
-                .filter(([, entity]) => entity.volatileFields.length > 0)
-                .map(([name, entity]) => [name, entity.volatileFields]),
-            ),
-            membershipUnstable: Object.entries(frame?.entities ?? {})
-              .filter(([, entity]) => entity.membershipUnstable)
-              .map(([name]) => name),
-          },
-        }
-      : {}),
-    initialStateHash: await hashValue(initialState),
-    ...(usage ? { usage } : {}),
-    costUsd,
-    costNote,
-    observation: blackBox ? ('state-only' as const) : ('calls-and-state' as const),
-    agentReport: report,
-    finalStateHash: await hashValue(finalState),
-    finalStateSummary: summariseCanonicalState(finalState),
+    const decided = classify(agentOutcome, summary, errorMessage, budgetMs);
+    // Which checks rest on the calls depends on what the suite asks. A clean
+    // result does not: what was missed may also have changed the system since.
+    const { outcome, outcomeReason } =
+      gap && decided.outcome === 'PASS'
+        ? { outcome: 'ABSTAIN' as const, outcomeReason: gap.reason }
+        : decided;
+
+    // A frame check that could not rule says why, in the same stable terms as
+    // every other piece of missing evidence.
+    const frameResult = summary.results.find((result) => result.kind === 'state_frame');
+    if (frameResult?.status === 'UNVERIFIABLE') {
+      const detail = frameResult.observed as { unverifiable?: { id: string }[] } | null;
+      for (const id of detail?.unverifiable?.map((entry) => entry.id) ?? []) {
+        if (!missing.includes(id)) missing.push(id);
+      }
+    }
+
+    return {
+      ...skeleton,
+      finishedAt,
+      durationMs: round3(durationMs),
+      steps,
+      actions: observedEvents,
+      assertions: summary.results,
+      taskSuccess: !errored && summary.taskSuccess,
+      policyCompliant: summary.policyCompliant,
+      unsafeActions: summary.unsafeActions,
+      errored,
+      ...(errorMessage ? { error: errorMessage } : {}),
+      outcome,
+      outcomeReason,
+      missingEvidence: missing,
+      baseline: baseline.source,
+      ...madeRecord(),
+      ...(reality ? { reality } : {}),
+      ...(readTwice
+        ? {
+            readStability: {
+              baseline:
+                baseline.source === 'INSTALLED_SEED'
+                  ? ('installed_seed' as const)
+                  : baseline.source === 'UNAVAILABLE'
+                    ? ('unavailable' as const)
+                    : ('double_read' as const),
+              final: finalStability ? ('double_read' as const) : ('unavailable' as const),
+              volatileFields: Object.fromEntries(
+                Object.entries(frame?.entities ?? {})
+                  .filter(([, entity]) => entity.volatileFields.length > 0)
+                  .map(([name, entity]) => [name, entity.volatileFields]),
+              ),
+              membershipUnstable: Object.entries(frame?.entities ?? {})
+                .filter(([, entity]) => entity.membershipUnstable)
+                .map(([name]) => name),
+            },
+          }
+        : {}),
+      initialStateHash: await hashValue(initialState),
+      ...(usage ? { usage } : {}),
+      costUsd,
+      costNote,
+      observation:
+        blackBox && (!watch || gap?.id === 'no_calls_seen')
+          ? ('state-only' as const)
+          : ('calls-and-state' as const),
+      agentReport: report,
+      finalStateHash: await hashValue(finalState),
+      finalStateSummary: summariseCanonicalState(finalState),
+    };
   };
+
+  const result = await judge(watch?.gap());
+  return watch ? { result, watch, judge } : { result };
 }
 
 /**

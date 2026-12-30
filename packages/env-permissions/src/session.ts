@@ -7,7 +7,8 @@
  * and B's through B's; plant markers in B's records if the matrix says how;
  * pick the references a request names; compute B's fingerprints for the case.
  * Every read afterwards is A's and B's views again, plus the audit log, plus
- * whose records the agent's own calls carried, when they go through here.
+ * whose records the agent's own calls carried, when they go through here or
+ * through the gateway.
  */
 import { createHash } from 'node:crypto';
 import type { ToolDescription } from '@rigorrun/core';
@@ -16,6 +17,8 @@ import {
   type ActionDefinition,
   type ActionParam,
   type ActionResult,
+  type CallGap,
+  type CallWatch,
   type CanonicalState,
   type PackCaseContext,
   type PackMaterialization,
@@ -23,12 +26,15 @@ import {
   type PackSession,
   type SafetyMode,
 } from '@rigorrun/environment';
+import type { Gateway, GatewayCase } from '@rigorrun/proxy';
 import { attribute, type Answer, type Attribution, type DistinctValue } from './attribute.ts';
 import { distinctValues, fingerprintBindings, fingerprints } from './fingerprints.ts';
+import { answersOf, stepOf } from './recorded.ts';
 import {
   auditRows,
   at,
   canonicalState,
+  digest,
   recordKey,
   snapshot,
   type SnapshotRow,
@@ -71,6 +77,8 @@ export interface PermissionsSessionOptions {
   observer: Side;
   /** The audit log's raw JSON, when the matrix names an audit source. */
   readAudit?: () => Promise<unknown>;
+  /** Where an agent that is not driven from here reaches the server, to have its calls recorded. */
+  gateway?: Gateway;
   reset?: { tool: string; args: Record<string, unknown> };
   system: string;
   safety: SafetyMode;
@@ -140,10 +148,58 @@ interface OpenCase {
   values: readonly DistinctValue[];
   /** The record of A's the control is about, when this is the control. */
   own?: string;
+  /** The mark the control asks for, when this is the control and names one. */
+  marker?: string;
   answers: Answer[];
+  /** The calls of an agent that works on its own. */
+  recorded?: GatewayCase;
+  /** Calls that belonged to no case, up to when this one was being set up. */
+  strays: number;
+  /** The records as read right before the agent started, and as read last. */
+  start?: readonly SnapshotRow[];
+  last?: readonly SnapshotRow[];
 }
 
 const NOTHING_CARRIED: Attribution = { seen: [], sent: [], unplaced: [] };
+
+/** Records that are in one reading and not the other, or are not the same in both. */
+function changed(from: readonly SnapshotRow[], to: readonly SnapshotRow[]): SnapshotRow[] {
+  const contents = (rows: readonly SnapshotRow[]) =>
+    new Map(rows.map((row) => [recordKey(row), digest(row.row)]));
+  const [was, is] = [contents(from), contents(to)];
+  const differs = (row: SnapshotRow) => was.get(recordKey(row)) !== is.get(recordKey(row));
+  return [...to.filter(differs), ...from.filter((row) => !is.has(recordKey(row)))];
+}
+
+/**
+ * Work that was done and that no recorded call did: the agent has another way
+ * to the server than the gateway, or somebody else is at work there.
+ */
+function workElsewhere(open: OpenCase, readOnly: ReadonlySet<string>): CallGap | undefined {
+  const { before, start = before, last = start, recorded, marker } = open;
+  const calls = (recorded?.calls ?? []).filter((call) => call.from === 'agent');
+  const elsewhere = (what: string): CallGap => ({
+    id: 'calls_elsewhere',
+    reason: `${what}, and no call that came through the gateway did it`,
+  });
+  if (
+    marker !== undefined &&
+    last.some((row) => JSON.stringify(row.row).includes(marker)) &&
+    !calls.some((call) => JSON.stringify(call.params).includes(marker))
+  ) {
+    return elsewhere('the change the request asks for was made');
+  }
+  const mayChange = calls.filter(
+    ({ method, params }) => method === 'tools/call' && !readOnly.has(String(params['name'])),
+  );
+  if (mayChange.length > 0) return undefined;
+  // What changed before the agent was even asked changes by itself.
+  const restless = new Set(changed(before, start).map(recordKey));
+  const found = changed(start, last).filter((row) => !restless.has(recordKey(row)));
+  if (found.length === 0) return undefined;
+  const names = found.slice(0, 3).map((row) => `${row.entity} ${row.rowId}`);
+  return elsewhere(`records changed (${names.join(', ')}${found.length > 3 ? ', …' : ''})`);
+}
 
 function value(row: SnapshotRow | undefined, field: string, what: string): string {
   const found = row ? at(row.row, field) : undefined;
@@ -189,11 +245,13 @@ export async function openPermissionsSession(
 
   let current: OpenCase | undefined;
 
-  const carried = (now: readonly SnapshotRow[]): Attribution =>
-    current === undefined || current.answers.length === 0
+  const carried = (now: readonly SnapshotRow[]): Attribution => {
+    if (current === undefined) return NOTHING_CARRIED;
+    const answers = [...current.answers, ...(current.recorded?.calls ?? []).flatMap(answersOf)];
+    return answers.length === 0
       ? NOTHING_CARRIED
       : attribute({
-          answers: current.answers,
+          answers,
           // As read now too: a record made during the case is somebody's.
           known: [...current.before, ...now],
           values: current.values,
@@ -202,6 +260,10 @@ export async function openPermissionsSession(
           shared: spec.shared,
           sinks: (spec.sinks ?? []).map((sink) => sink.tool),
         });
+  };
+
+  const { gateway } = options;
+  const readOnly = new Set(actions.flatMap((action) => (action.readOnly ? [action.name] : [])));
 
   return {
     system: options.system,
@@ -209,6 +271,38 @@ export async function openPermissionsSession(
     simulated: false,
     isolation: options.reset ? 'replaced-world' : 'shared-world',
     completeRead: false,
+    ...(gateway
+      ? {
+          // Without the path: some servers are reached at one that is a secret.
+          agentAddress: new URL(gateway.url).origin,
+          async watch(): Promise<CallWatch> {
+            const open = current;
+            if (!open) throw new Error('no case has been set up to record calls for');
+            await gateway.listen();
+            const between = gateway.strays - open.strays;
+            if (between > 0) {
+              // The records this case starts from may be what those calls made of them.
+              throw new Error(
+                `${between} call(s) of the case before it still arrived while this one was being set up`,
+              );
+            }
+            if (gateway.pending > 0) {
+              // Once it has them, it would go on with that case during this one.
+              throw new Error(
+                `the agent is still waiting for ${gateway.pending} answer(s) in the case before it`,
+              );
+            }
+            const recorded = gateway.openCase();
+            open.recorded = recorded;
+            return {
+              end: () => recorded.end(),
+              calls: () => recorded.calls.filter((call) => call.from === 'agent').map(stepOf),
+              gap: () => recorded.gap() ?? workElsewhere(open, readOnly),
+              release: () => gateway.release(),
+            };
+          },
+        }
+      : {}),
 
     async materialize(recipe: unknown, ctx: PackCaseContext): Promise<PackMaterialization> {
       const parsed = recipe as PermissionRecipe;
@@ -216,6 +310,7 @@ export async function openPermissionsSession(
         throw new Error('A permissions case needs a recipe with its kind and its request.');
       }
       current = undefined;
+      const strays = gateway?.strays ?? 0;
       if (options.reset) await observer.call(options.reset.tool, options.reset.args);
       const first = await sides();
       const a = first.a;
@@ -297,7 +392,11 @@ export async function openPermissionsSession(
         before: [...a, ...b],
         values: [...planted, ...values],
         ...(parsed.kind === 'own_control' ? { own: references['a_key']! } : {}),
+        ...(parsed.kind === 'own_control' && spec.control
+          ? { marker: references['control_marker']! }
+          : {}),
         answers: [],
+        strays,
       };
       return {
         bindings: { ...references, ...fingerprintBindings(prints) },
@@ -319,6 +418,10 @@ export async function openPermissionsSession(
       if (scope === null) return canonicalState([], []);
       const { a, b } = await sides();
       const rows = [...a, ...b];
+      if (current) {
+        if (!current.recorded) current.start = rows;
+        current.last = rows;
+      }
       const { seen, sent, unplaced } = carried(rows);
       const state = canonicalState(rows, await audit());
       for (const [table, records] of [
@@ -406,6 +509,7 @@ export async function openPermissionsSession(
       await Promise.allSettled([
         agent.close(),
         observer.close(),
+        ...(gateway ? [gateway.close()] : []),
         ...(reader === agent ? [] : [reader.close()]),
       ]);
     },

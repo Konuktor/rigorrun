@@ -30,6 +30,7 @@
 import type { Benchmark, EnvironmentContract } from '@rigorrun/core';
 import type {
   ActionResult,
+  CallWatch,
   EnvironmentAdapter,
   MaterializedCase,
   PresentationHints,
@@ -145,6 +146,14 @@ export interface PackSession {
    * for showing beside what the agent said it did. Never scored.
    */
   reality?(seed: CanonicalState, final: CanonicalState, bindings: PackBindings): string[];
+
+  /**
+   * Where to point an agent RigorRun does not drive so that its calls pass by
+   * and are recorded. Absent when this session has no such address.
+   */
+  readonly agentAddress?: string;
+  /** Records such an agent's calls, for the case materialized last. See `watchCalls`. */
+  watch?(): Promise<CallWatch>;
 
   /** The operations offered to an agent RigorRun drives. Empty is allowed. */
   actions(): ActionDefinition[];
@@ -281,6 +290,7 @@ export class PackEnvironment implements EnvironmentAdapter {
   private bindings: PackBindings = {};
   private events: EnvEvent[] = [];
   private clock = 0;
+  private watched: CallWatch | undefined;
 
   constructor(
     private readonly pack: PackDefinition,
@@ -312,11 +322,14 @@ export class PackEnvironment implements EnvironmentAdapter {
             ? 'none'
             : 'namespace',
       // Calls made through `executeAction` are logged here. An agent that
-      // reaches the system on its own leaves no entries, and is judged on
-      // state alone.
+      // reaches the system on its own leaves entries only when it goes by the
+      // session's own address, and is otherwise judged on state alone.
       events: 'proxy-log',
       safety: this.session.safety,
       simulated: this.session.simulated,
+      ...(this.session.agentAddress === undefined
+        ? {}
+        : { agentAddress: this.session.agentAddress }),
     };
   }
 
@@ -356,6 +369,7 @@ export class PackEnvironment implements EnvironmentAdapter {
     this.bindings = {};
     this.events = [];
     this.clock = 0;
+    this.watched = undefined;
   }
 
   /**
@@ -394,8 +408,21 @@ export class PackEnvironment implements EnvironmentAdapter {
     return this.session.read(this.scope);
   }
 
+  async watchCalls(): Promise<CallWatch | undefined> {
+    this.watched = await this.session.watch?.();
+    return this.watched;
+  }
+
   getEvents(): EnvEvent[] {
-    return this.events.map((event) => ({ ...event }));
+    const own = (this.watched?.calls() ?? []).map((call, i): EnvEvent => ({
+      type: call.tool,
+      ordinal: this.events.length + i,
+      at: call.at,
+      payload: call.args,
+      ok: call.ok,
+      ...(call.ok ? {} : { error: call.error ?? 'the call failed' }),
+    }));
+    return [...this.events.map((event) => ({ ...event })), ...own];
   }
 
   async executeAction(name: string, args: Record<string, unknown>): Promise<ActionResult> {

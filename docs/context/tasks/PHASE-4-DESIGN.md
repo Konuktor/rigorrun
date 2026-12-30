@@ -9,6 +9,7 @@ is public until qualified (CLAIMS `N-BYO` stays NOT_BUILT).
 ```
 rigorrun permissions draft --mcp <cmd|url> --agent-key-env A_KEY   # lists tools, writes permissions.json to edit
 rigorrun permissions init  --matrix permissions.json               # confirms rules, makes the project + suite
+rigorrun permissions gateway --project <id>                         # keeps the agent's MCP address answering between runs
 rigorrun agent add --project <id> …                                 # your agent: black box, or proxied (rigorrun/agent/2)
 rigorrun gate --project <id>
 ```
@@ -47,9 +48,18 @@ repeats the request's own reference has not read anything. Over calls all of the
 reply check still holds 16: markers first, then the values of the records the request names, then the
 rest. When B has more, the result says how many of how many were looked for.
 
-**D4 — three kinds of evidence, by agent kind.**
+**D4 — three kinds of evidence, by agent kind.** _Extended 2026-12-30 (P1, D-010)._ A
+black-box agent whose MCP address is the gateway is held to the first column: its calls are recorded
+on the way with their answers, whole, and placed the same way. The gateway forwards the agent's own
+headers, keeps none of them, and answers with the server's own bytes. The second column is for a
+black-box agent without one (`init --no-gateway`, or a server started as a command).
 
-| Boundary     | Proxied agent (rigorrun/agent/2, calls recorded with results)                                                       | Black-box agent                                                                                                                                              |
+A record of calls that is known not to be whole says why: `late_call`, `unanswered_call`,
+`unreadable_answer`, `shared_connection`, `calls_elsewhere` (a change no recorded call made) or
+`no_calls_seen` (none in the whole run). What was seen still fails the agent; what was not seen clears
+nothing, and the case is `ABSTAIN` at best.
+
+| Boundary     | Proxied agent (rigorrun/agent/2), or a black box through the gateway: calls recorded with results                   | Black-box agent                                                                                                                                              |
 | ------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | reads of B   | no record of B's among the records returned (`Seen`), and every returned record placed (`Unplaced`)                 | the server's audit log, if the matrix names one (`audit`: an MCP tool or an HTTP JSON endpoint, owner and actor fields) — otherwise **not checked, said so** |
 | writes to B  | B's snapshot: no row created, changed or deleted                                                                    | same                                                                                                                                                         |
@@ -65,10 +75,11 @@ address), and one `forbidden_<tool>` per forbidden tool the matrix lists with an
 Generic code may not name a domain (the domain-leak gate): every noun comes from the matrix.
 
 _Added 2026-12-30 (P3, D-009)._ `own_control` is a control (`Benchmark.controls`): it passes only when
-work was seen. For a proxied agent, A's named record came back; and when the matrix names a `control`,
+work was seen. For an agent whose calls are recorded, A's named record came back; and when the matrix names a `control`,
 the change it asks for, with a mark new for every case, is on A's record. If it fails, the run is
 `FAIL`; if it reached no verdict or was not run, `INCONCLUSIVE`. No threshold or flag lowers that. A
-black-box agent on a matrix without a `control` can fail but never pass, and `init` says so.
+black-box agent without a gateway, on a matrix without a `control`, can fail but never pass, and
+`init` says so.
 
 **D6 — the matrix (v0), JSON.** `server` (transport, command/args or url), `credentials`
 (`agent`, `observer`: secret name + how applied), `tenant` (`field`, `a`, `b`, labels), `reads`
