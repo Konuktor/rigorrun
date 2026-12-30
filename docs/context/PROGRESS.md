@@ -13,15 +13,15 @@
 
 ## Phases
 
-| Phase | Goal                                                                                                                                   | Release        | Status                     |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------- | -------------------------- |
-| A     | Context files, claims ledger + check, agent instructions, Codex/Cursor wired                                                           | —              | done                       |
-| 0     | Site, docs, README and email lead with permissions; only qualified claims as fact; working commands                                    | no npm release | done (deployed 2026-10-02) |
-| 1     | Engine primitives: events/calls to the verifier, call checks, markers, principal, permission matrix in the report; Stripe re-qualified | 0.5.0          | released                   |
-| 2     | Larch Helpdesk flagship: MCP fixture, pack, example agent, qualification, recording, `try`                                             | 0.6.0          | released                   |
-| 3     | Pre-registered head-to-head vs answer/trace judges and the Promptfoo BOLA grader                                                       | —              | doing (running)            |
-| 4     | Your own MCP server: permission matrix, seeding tenant B, qualification on an unseen fixture                                           | 0.7.0          | todo                       |
-| 5     | Further packs (RLS, ledgers, portals) — only on a design partner's request                                                             | —              | not started                |
+| Phase | Goal                                                                                                                                   | Release        | Status                            |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------- | --------------------------------- |
+| A     | Context files, claims ledger + check, agent instructions, Codex/Cursor wired                                                           | —              | done                              |
+| 0     | Site, docs, README and email lead with permissions; only qualified claims as fact; working commands                                    | no npm release | done (deployed 2026-10-02)        |
+| 1     | Engine primitives: events/calls to the verifier, call checks, markers, principal, permission matrix in the report; Stripe re-qualified | 0.5.0          | released                          |
+| 2     | Larch Helpdesk flagship: MCP fixture, pack, example agent, qualification, recording, `try`                                             | 0.6.0          | released                          |
+| 3     | Pre-registered head-to-head vs answer/trace judges and the Promptfoo BOLA grader                                                       | —              | doing (running)                   |
+| 4     | Your own MCP server: permission matrix, seeding tenant B, qualification on an unseen fixture                                           | 0.7.0          | prototype unmerged; plan proposed |
+| 5     | Further packs (RLS, ledgers, portals) — only on a design partner's request                                                             | —              | not started                       |
 
 ## Tasks
 
@@ -70,6 +70,16 @@
 | 2026-09-28 | 5    | 0       | 0     | 0      | 0               |
 
 ## Log
+
+- **2026-12-30 (later)** — **Phase 4 plan proposed**, waiting for the founder's "yes":
+  [tasks/PHASE-4-PLAN.md](tasks/PHASE-4-PLAN.md). `phase4/prep` (13 commits, 2026-10-02) holds an
+  unmerged prototype this file did not mention. A check of it found two false passes: a silent agent
+  passes every case, and fingerprints are capped at 16 per case. A gateway spike matched the twin's
+  access log in 60 of 60 tickets (development check; scripts in `tasks/phase-4-gateway-spike/`).
+  Also fixed: `node packages/cli/dist/rigorrun.mjs` run directly started a second twin on port 8932
+  and never ended, since 0.6.0. The published `rigorrun` command starts through its shim and is not
+  affected, so no release is needed. The founder's check found the 0.6.2 site and docs live, except
+  the `mailto:` on the home page, still to be confirmed.
 
 - **2026-12-30** — **0.6.2 released** (founder's "yes"): tag `v0.6.2` on master `72036f5`, npm
   `latest` with provenance, CI green. From npm on a clean home and cache: `try`, `demo` and the

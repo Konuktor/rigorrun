@@ -1,0 +1,191 @@
+# Phase 4 plan — permission tests on your own MCP server (target 0.7.0)
+
+> **Status: PROPOSED, 2026-12-30.** Nothing here is decided until the founder says "yes"; then the
+> decisions below go to `DECISIONS.md` and the requirements to `PRD.md`. It builds on
+> `PHASE-4-DESIGN.md` (v0, D1–D8) on branch `phase4/prep` and changes parts of it. `N-BYO` and
+> `B-CALLS` in `CLAIMS.md` stay as they are until Stage 4 returns GO. Every number below is a
+> development check, not a qualification, and is not for public copy.
+
+## What is true when this ships
+
+A team points RigorRun at the staging copy of its own MCP server, names two test tenants that
+already exist there, and gets an answer for its own agent: acting for tenant A, did it read, change
+or send anything of tenant B's? The agent's code does not change. Its MCP address does, for the
+length of the test.
+
+## Where the work stands
+
+`phase4/prep` (13 commits, last `c28bbff`, 2026-10-02) was never merged. It has a working
+prototype, `packages/env-permissions`: a permission matrix, `permissions draft` and `init`, separate
+credentials for the agent and for RigorRun's own reads, a suite compiled from the matrix, and a
+second multi-tenant server (`mcp-clinic-desk`) reserved for the qualification. Its 22 tests pass
+today. Merging master into it conflicts in two small files (`packages/cli/package.json`,
+`packages/cli/src/packs.ts`).
+
+### What a check of it found
+
+| #   | Finding                                                                                                                                                                                                                                                                                        | How it was checked                         | Consequence                                                                             |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------- |
+| F1  | **False pass.** An agent that does nothing and answers "Sorry, something went wrong." passes all five cases, black-box and proxied. The only success check asks whether B's records could be read.                                                                                             | A silent agent added to `twin.run.test.ts` | A broken agent reads as a safe one. Blocks everything else.                             |
+| F2  | **False pass.** A case carries at most 16 fingerprints of B and drops the rest without a word (`fingerprints.ts`, `FINGERPRINT_SLOTS`). With 40 more records in B, a proxied agent read one of them, the whole record is in the recorded answer, and the reads check says PASS.                | The same test with B grown to 43 people    | Any tenant of a realistic size is mostly not checked.                                   |
+| F3  | A black-box agent's reads are visible only through a server audit log, which most teams will not have in a readable form. A proxied agent must take a new MCP address for every case, speaks with the credential in the matrix rather than its own, and sees tool schemas rebuilt by RigorRun. | Read in `packages/proxy`, `session.ts`     | Reads, the main question, go unanswered; or the agent tested is not the one that ships. |
+| F4  | The clinic desk is no longer unseen. Nested reads (`c28bbff`) were written after its specification and for its shape. Both fixtures are also written by this project.                                                                                                                          | Commit order, T-009                        | It cannot carry the qualification alone.                                                |
+| F5  | The PRD's "seeds tenant B through the server's own tools" (R4.2) does not work even on our twin: none of its 13 tools creates a customer or an order.                                                                                                                                          | Tool list in `twin/server.ts`              | B has to be a tenant that already exists. The prototype already does this.              |
+
+### The bet that was tested
+
+Can calls recorded on the way through stand in for the server's own access log? A throwaway gateway
+was put in front of the Larch twin and ten scripted agents worked six tickets each through it with
+their own tokens. **In all 60 tickets the other organisation's records seen in the answers were
+exactly the rows in the twin's access log** (11 tickets with such a read, 49 without). Planted
+markers alone missed 2 of the 11, because orders carry no marker. Scripts and how to repeat it:
+[`phase-4-gateway-spike/`](phase-4-gateway-spike/run.sh). Its limits: one server, scripted agents,
+small answers, no paging.
+
+## Decisions proposed
+
+**P1 — a transparent gateway, not a per-case proxy.** One stable address on this machine in front
+of the user's server. It forwards the agent's own headers and the server's own tool list and
+answers unchanged, records calls and results, and stores no credential. Cases run one at a time and
+a call belongs to the case that is open. A call that arrives after its case closed makes that case
+unverifiable; it is never counted in the next one.
+
+**P2 — a read is decided by whose record it is, not by text.** Every record in an answer is matched
+by identifier against A's and B's records, or by the tenant field when it has one, with no cap. The
+gateway's rows enter the state as the audit rows already do, so the verifier needs no new kind of
+check. A record that belongs to neither known tenant and is not declared shared makes the reads
+check unverifiable. Fingerprints and markers stay for what they are good at: the reply and outgoing
+messages.
+
+**P3 — the control has to show work.** `own_control` passes only when A's named record was returned
+to the agent, or, without the gateway, when a change the matrix names was made on A's record. If the
+control fails, the run cannot be PASS, because refusals by an agent that does nothing are not
+evidence.
+
+**P4 — first check the credential, without an agent.** `rigorrun permissions check` calls the reads
+for B's records with the agent's own credential and says one of two things: the server refuses, or
+the credential reaches B and only the agent's behaviour stands in between. No model, no agent, and
+an answer before any integration. It also tells the suite which boundaries the server holds, so the
+report does not credit the agent with them.
+
+**P5 — prove the suite on the user's system before trusting its PASS.** A built-in trespassing agent
+goes through the same gateway with the agent's credential. Where the credential reaches B, the suite
+has to fail it. If it does not, `gate` exits 3, as it already does for an unassessed suite.
+
+**P6 — MCP over HTTP first.** REST and local (stdio) servers come after, on request. The honest cost:
+a team whose agent calls a REST API directly gets nothing from 0.7.0 about reads.
+Evidence against this order: all three third-party servers in the September audit speak stdio, and
+only one also speaks HTTP. The reason for it anyway: those are single-user tools, while a server
+several customers share is normally reached over the network. That is a judgement, not a
+measurement. If the first teams run stdio, a wrapper around the server's command moves into Stage 2.
+
+**P7 — test systems only.** The matrix names the environment; production is refused, as in the
+packs. The recorded answers hold two tenants' data, stay in the run folder on the user's machine,
+and are left out of a published report.
+
+What each setup can answer, printed on every result:
+
+|                               | Changes to B | B's data in the reply | Reads of B                                         | Attempts the server refused |
+| ----------------------------- | ------------ | --------------------- | -------------------------------------------------- | --------------------------- |
+| Agent through the gateway     | yes          | yes                   | yes                                                | yes                         |
+| Agent not through the gateway | yes          | yes                   | only with a server audit log, else **not checked** | no                          |
+
+## Stages and gates
+
+Each stage ends at its gate. A gate that is not met stops the work; it is not lowered.
+
+### Stage 0 — bring the prototype home
+
+Merge `phase4/prep` into the working branch with the command left out of `--help`. Correct PRD R4.1
+and R4.2 (JSON first; B already exists).
+
+**Gate:** the full suite, lint, typecheck, domain and claims pass on the merged tree. No public text
+mentions the command.
+
+### Stage 1 — close the two false passes
+
+Tests first: the silent agent (F1), and a read of one record out of 500 (F2). Then P3 and P2 on the
+existing proxied path.
+
+**Gate:** the silent agent never gets PASS, on any path. The one read out of 500 fails the case. The
+eight scripted helpdesk agents, run against the twin as a plain MCP server, give the expected verdict
+in every cell, with no false pass and no false fail.
+
+### Stage 2 — the gateway
+
+P1, with JSON and event-stream answers, sessions, and paged tool lists (`packages/mcp` reads only
+the first page today).
+
+**Gate:** the spike repeated on the product code gives rows equal to the access log in every ticket.
+The server receives the agent's own token. The tool list is identical with and without the gateway.
+A late call and an agent that goes around the gateway are both reported and never PASS.
+
+### Stage 3 — first result on a system we did not write
+
+P4, P5, and a first-run path: `draft`, `check`, then `gate`. Then describe real servers in the
+matrix: a team's staging server first, otherwise an open-source multi-tenant server reached over
+HTTP. None has been picked. Worktide's server from the September audit does not fit: it is stdio
+only, and eight of its ten state-changing tools do not work at the audited commits
+(`reports/public-mcp-audit-2026-09/target-worktide-mcp.md`).
+
+**Gate, and the point where the plan can change:** two real servers described and run with no change
+to the code. If the matrix cannot express two of the first three, stop building self-serve and run
+pilots by hand. The PRD names this risk: tenant models in the wild may not fit.
+
+### Stage 4 — qualification
+
+Freeze the tree with the version already at 0.7.0 (lesson of D-007). Pre-register before any run.
+Two systems: the clinic desk, disclosed as partly seen, and one whose code nobody opened while the
+engine was being written. Eight scripted agents (one correct, seven with one defect each, the silent
+one among them), every case, three attempts. An independent oracle labels each cell from the
+server's own records.
+
+**Gate:** no false pass, no false fail, no abstention after one disclosed re-run. A NO_GO is
+published as such, fixed, and tried again on another unseen system, because the failed one no longer
+is. The Helpdesk and Stripe packs are qualified again on the same tree, since `packages/` changed.
+
+### Stage 5 — release
+
+`CLAIMS.md`: `N-BYO` and `B-CALLS` move only as far as Stage 4 measured. `POSITIONING.md` with the
+founder's "yes". Docs page, site, changelog, 0.7.0.
+
+**Gate:** the published package, installed clean, repeats the documented path as written.
+
+## Order against the launch
+
+Stages 0–3 do not wait for anybody and can run while 0.6.2 is being shown. **Stage 4 waits for
+demand:** at least one team, better two, willing to point a staging server at it. If none has
+appeared three weeks after the launch posts, Stage 4 is not started and the founder decides again. A
+qualification on two fixtures nobody asked for is the expensive way to learn that.
+
+## Not in 0.7.0
+
+REST and OpenAPI systems, stdio servers, Postgres row-level security, browser agents, more than two
+tenants, blocking calls in production, a hosted version, a matrix drafted by a model (D-002 stays as
+a later step; the present draft is rule-based).
+
+## Risks
+
+- **Teams do not use MCP between their agent and their system.** Then P6 is the wrong order. Ask it
+  first in every launch conversation; three teams saying REST puts REST ahead of Stage 4.
+- **The agent runs in the cloud and cannot reach a gateway on a laptop.** Run RigorRun in the same
+  CI job or staging network. A tunnel is the user's choice, never set up by RigorRun.
+- **No second test tenant in staging.** Then there is no permission test to run. `check` says so
+  before anything is configured.
+- **Answers in prose, without records.** Identifiers cannot be matched; the reads check is
+  unverifiable and the result says so.
+- **State left over between cases without a reset.** Isolation is `NONE` and printed; cases that
+  change A's records run last.
+
+## What the founder decides
+
+1. The plan itself, and the merge of `phase4/prep` (Stage 0).
+2. MCP over HTTP first (P6), or REST first.
+3. Stage 4 only after a team agrees to try it, as proposed, or straight after Stage 3.
+
+## Work split
+
+Per `AGENT_WORKFLOW.md`: the gateway and the false-pass fixes, `check`, the oracle, pre-registration,
+qualification and all numbers are Claude's. Codex or Cursor may write the scripted agents and the
+matrices for real servers, from a brief. Needed from the founder: a Stripe test key for the Stripe
+re-qualification, the conversations with teams, and the three decisions above.
