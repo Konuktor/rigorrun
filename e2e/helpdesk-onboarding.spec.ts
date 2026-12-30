@@ -834,6 +834,30 @@ test('what was typed about an agent survives the reload after a suite save', asy
   ).toBeVisible();
 });
 
+test('checking readiness during the reload after a suite save does not lock the page', async ({
+  page,
+}) => {
+  const id = await create(page);
+  await draft(page);
+  const { reload, recheck } = await holdReloadAfterSave(page, id);
+  await decide(page);
+  await reload.reached;
+  const check = page.getByTestId('pack-check-readiness');
+  await check.click();
+  await recheck.reached;
+  await expect(check).toHaveText('Checking…');
+  // The reloaded project asks again, which replaces the check just started.
+  const again = page.waitForRequest(`**/api/projects/${id}/gate-readiness`);
+  reload.release();
+  await again;
+  recheck.release();
+  await expect(check).toHaveText('Check readiness');
+  await expect(check).toBeEnabled();
+  await expect(page.getByTestId('pack-save-rules')).toBeEnabled();
+  await expect(page.getByTestId('pack-connect')).toBeEnabled();
+  await expect(page.getByTestId('pack-readiness')).toContainText('Ready for the checked suite');
+});
+
 test('changing the twin during the reload after a suite save still drops the agent form', async ({
   page,
 }) => {

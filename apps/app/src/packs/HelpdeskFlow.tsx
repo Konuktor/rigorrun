@@ -136,6 +136,9 @@ export function HelpdeskFlow({
       twin?.baseUrl === url.trim() &&
       snapshot.project.safety === safety;
     const version = ++epoch.current;
+    // That also abandons a readiness check still on its way; the one below
+    // replaces it, and nothing else would end its "Checking…".
+    setBusy('');
     if (!stillChecked) setReadiness(null);
     if (settingsEdited || reviewDirty) {
       setWriteNotice(
