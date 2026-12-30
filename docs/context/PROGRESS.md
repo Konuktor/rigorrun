@@ -8,7 +8,7 @@
 
 - **Phase:** 3 running unattended (graders vs the system's record, pre-registered in `reports/judge-vs-state-2026-10/`): systemd `rigorrun-phase3` in worktree `~/RigorRun-phase3`, branch `phase3/judge-vs-state`. Groq free tier (founder's choice) — about two weeks; progress in `driver.log` there.
 - **Outreach:** email v3 (`~/Documents/rigorrun-outreach/email_templates_v3.md`, bot prompt `grok_outreach_prompt_v3.md`) cites the helpdesk recording; v2 marked superseded. Nothing sent: waits for the founder to read v3 and send the bot "GO v3".
-- **Released:** `rigorrun` **0.6.0** on 2026-10-02 (npm `latest`, provenance; tag `v0.6.0` on master `fe1614f`, PR #7; sitemap fix PR #8, master `11ec9e9`). Released packages tree `5699d2f` **is** the qualified tree. rigorrun.xyz and docs deployed; `release:verify --prod` all gates pass after the sitemap fix.
+- **Released:** `rigorrun` **0.6.2** on 2026-12-30 (npm `latest`, provenance; tag `v0.6.2` on master `72036f5`); its packages tree is **not** a qualified one. The last qualified release is **0.6.0** on 2026-10-02 (provenance; tag `v0.6.0` on master `fe1614f`, PR #7; sitemap fix PR #8, master `11ec9e9`). Released packages tree `5699d2f` **is** the qualified tree. rigorrun.xyz and docs deployed; `release:verify --prod` all gates pass after the sitemap fix.
 - **Working branch:** `phase2/helpdesk` (from master). Agents work in `~/RigorRun-agents/<agent>-<task>`.
 
 ## Phases
@@ -71,15 +71,17 @@
 
 ## Log
 
-- **2026-12-30** — Launch preparation, 0.6.2 candidate on `claude/wizardly-bell-k9my4p`; **not
-  published, not deployed**. Own HTTP agents: the failed-probe message names `--body-template` and
+- **2026-12-30** — **0.6.2 released** (founder's "yes"): tag `v0.6.2` on master `72036f5`, npm
+  `latest` with provenance, CI green. From npm on a clean home and cache: `try`, `demo` and the
+  README sequence behave as written (gate exit 1 with the service token, 0 with Alder's). Site and
+  docs: the founder deploys them; not verified here yet. Own HTTP agents: the failed-probe message names `--body-template` and
   `--claim-path`, `helpdesk try --agent` takes both, `helpdesk example-agent` is a scripted agent in
   the package (no model, no keys). First screens of both READMEs, `/` and `/start` cut to what it
   does, one command, its real output (pinned to the command by a test) and one next command; every
   caveat kept, under Scope & Limitations. Python build artefacts out of the index. `packages/`
   changed, so the 0.6.0 qualification does not cover this tree. Also missing from this log until
-  now: 0.6.1 was published to npm on 2026-10-10. Next, on the founder's "yes": merge, tag
-  `v0.6.2`, then deploy site and docs — their copy names commands 0.6.1 does not have.
+  now: 0.6.1 was published to npm on 2026-10-10. Offers on
+  `/` and `/access` come from one file.
 
 - **2026-10-02 (night)** — Phase 3 pre-registered after a methodology and a statistics review of
   the design (cluster-level primary, confirmatory only with >= 12 boundary clusters, M1b and M2b
