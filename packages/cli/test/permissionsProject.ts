@@ -77,8 +77,12 @@ export async function project(
   expect(made.code, made.out).toBe(0);
   const { projectId, gateway } = JSON.parse(made.out) as { projectId: string; gateway: string };
   const at = ['--project', projectId, '--home', home];
-  const agent = async (...looksIn: string[]) => {
-    const { url, close } = await startLedgerAgent({ mcp: () => gateway, key, looksIn });
+  const agent = async (...looksIn: string[]) => agentThat(looksIn);
+  const agentThat = async (looksIn: string[], onTask?: (count: number) => void) => {
+    const { url, close } = await startLedgerAgent({
+      ...{ mcp: () => gateway, key, looksIn },
+      ...(onTask ? { onTask } : {}),
+    });
     cleanup.push(close);
     const name = looksIn.join('-and-');
     const added = await cli(
@@ -94,5 +98,5 @@ export async function project(
     const { code, out } = await cli('gate', ...at, '--agent', name, '--json');
     return { code, ...(JSON.parse(out) as Gate) };
   };
-  return { ledger, at, agent, gate };
+  return { ledger, at, agent, agentThat, gate };
 }

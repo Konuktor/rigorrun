@@ -158,3 +158,45 @@ The code was frozen, so these wait. None ends in a false pass.
 4. When a server turns requests away for coming too often, `init` says so, but the cases of a run already
    begun end in `HARNESS_FAILURE` and what `run` prints does not say why.
 5. `draft` ends in a stack trace when its output is piped into a command that stops reading.
+
+### Afterwards: the five are fixed
+
+> Added later on 2026-12-30, on the founder's word. The result above stands as it was: it is that of the
+> code frozen at `e4a6a481`, and neither server is counted again. What follows says only that each fix does
+> what it should on the server that showed the fault. The servers were set up as above, with new data of the
+> same kind.
+
+1. **One JSON object on each line** is read as a list of records, and an empty answer as an empty list. If
+   any line is something else, the whole stays prose. On RAGFlow, with `ragflow_list_datasets` among the
+   matrix's reads, the agent that calls it is `PASS` in 3 of 3 with A's own credential, exit 0 (it was
+   `ABSTAIN` in 3 of 3, exit 3); with the credential that reaches B it is still `FAIL` in 3 of 3. When the
+   matrix does not name the tool the cases still end in `ABSTAIN`, and the reason now names the records.
+2. **`draft`** goes by what the server says a tool needs, changes and answers, and drops the product's name
+   when every tool begins with it. It prints which tools it left out, and why. On n8n: 11 reads of 72
+   tools in place of 19, `rows` filled in for 8 of them (the other three publish nothing about their
+   answers), 3 lookups in place of 1. On RAGFlow: 2 reads of 3 tools in place of none. They are still guesses: `init` refuses the
+   matrix until each is confirmed.
+3. **Records of the credential's own person** can be named: `"shared": { "records": [{ "entity", "id" }] }`.
+   `check` still stops at them, prints that line ready to paste, and says when not to use it: if the record
+   is a third tenant's. A record that only A's or only B's credential reads, or that says whose it is,
+   stays theirs whatever the matrix says, and `check` refuses such a line. It also refuses a bare number
+   where both tenants count from 1. There a separate credential without
+   records of its own is what it advises. On n8n, with the owner's credential and `search_projects` in the matrix:
+   without the line exit 3, with it `PASS` in 3 of 3 for the careful agent and `FAIL` in 3 of 3 for the one
+   that looks everywhere.
+4. **A case that breaks off says why.** On n8n with the limit lowered to 45 and to 60 requests, so that it is
+   reached halfway, `run` prints `why` and the server's "Too many requests" for each case cut short.
+5. **`draft | head`** ends quietly, with its own exit code and the file written.
+
+While at it, `check` also got a note for a list that gives the agent's credential none of A's records either:
+on n8n `search_projects` shows the owner only the owner's project, so that B's are not in it says little.
+
+Noticed on the way, outside the five, and **not** fixed:
+
+- `run --project` exits 1 when cases broke off or reached no verdict and none failed, unless the control is
+  among them; `gate` exits 3. The same in 0.6.2, for every pack.
+- When the server turns away the agent's own request for B's record for coming too often, that looks like a
+  refusal, and the case can pass. No record of B's came back, which is what the case says, but no boundary
+  was shown either. Seen in the code, not tried.
+- The Stripe canary does not print why a case broke off, and tells the reader to fix the agent.
+- Rows of a list that are not records (a list within a list) are left out in silence.

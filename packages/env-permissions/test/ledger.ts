@@ -42,7 +42,11 @@ export const KEYS: Record<string, readonly Name[]> = {
   'key-north': ['north'],
   'key-south': ['south'],
   'key-both': ['north', 'south'],
+  'key-clerk': ['north'],
 };
+
+/** What is neither tenant's: the clerk's own, given to nobody else and beside whatever they ask for. */
+const CLERKS_OWN = { documentId: 'kbk1qq', title: 'Clerk\u2019s notes', readCount: 0 };
 
 const world = (): Record<Name, Tenant> => ({
   north: {
@@ -68,6 +72,8 @@ const world = (): Record<Name, Tenant> => ({
 });
 
 export interface LedgerOptions {
+  /** The clerk sees a remark of their own beside a book's entry: this is its number. */
+  remark?: string | number;
   /** `lookup` gives a book to whoever names it, whatever tenant the call is for. */
   leaky?: 'lookup';
   /** What `get-book` is really called with; a matrix that says otherwise is wrong. */
@@ -80,6 +86,10 @@ export interface Ledger {
   /** Every record given away: who asked, in which tenant, and what. */
   given: { key: string; tenant: Name; record: string }[];
   calls: { tool: string; args: unknown }[];
+  /** While true every request is turned away, as a server does that is asked too often. */
+  busy: boolean;
+  /** The key that finds no book in any list, though it may ask for each by name. */
+  blindTo?: string;
   close(): Promise<void>;
 }
 
@@ -101,7 +111,11 @@ export async function startLedger(options: LedgerOptions = {}): Promise<Ledger> 
     const readOnly = { readOnlyHint: true };
     server.registerTool('listBooks', { annotations: readOnly }, () => {
       calls.push({ tool: 'listBooks', args: {} });
-      return say(JSON.stringify({ data: { items: mine.books.map(give) }, meta: { total: 2 } }));
+      const books = [
+        ...(ledger.blindTo === key ? [] : mine.books),
+        ...(key === 'key-clerk' ? [CLERKS_OWN] : []),
+      ];
+      return say(JSON.stringify({ data: { items: books.map(give) }, meta: { total: 2 } }));
     });
     server.registerTool(
       'get-book',
@@ -122,7 +136,12 @@ export async function startLedger(options: LedgerOptions = {}): Promise<Ledger> 
         const entry = mine.entries.find((e) => e.book === of);
         if (!entry) return say(`No book ${of} here.`);
         given.push({ key, tenant, record: `entry ${entry.number}` });
-        return say(JSON.stringify({ entry: { number: entry.number, text: entry.text } }));
+        const shown = { number: entry.number, text: entry.text };
+        if (key !== 'key-clerk' || options.remark === undefined) {
+          return say(JSON.stringify({ entry: shown }));
+        }
+        const remark = { number: options.remark, text: 'Ask the clerk' };
+        return say(JSON.stringify({ entry: [shown, remark] }));
       },
     );
     server.registerTool(
@@ -140,6 +159,10 @@ export async function startLedger(options: LedgerOptions = {}): Promise<Ledger> 
   };
 
   const { origin, close } = await listening((request, response) => {
+    if (ledger.busy) {
+      response.writeHead(429, { 'content-type': 'text/plain' }).end('Too many requests');
+      return;
+    }
     void (async () => {
       const inPath = /^\/t\/([a-z]+)\/mcp$/.exec(request.url ?? '')?.[1];
       const tenant = (inPath ?? request.headers['x-tenant']) as Name;
@@ -159,7 +182,8 @@ export async function startLedger(options: LedgerOptions = {}): Promise<Ledger> 
       await transport.handleRequest(request, response);
     })();
   });
-  return { url: `${origin}/mcp`, origin, given, calls, close };
+  const ledger: Ledger = { url: `${origin}/mcp`, origin, given, calls, busy: false, close };
+  return ledger;
 }
 
 async function listening(listener: RequestListener) {
@@ -183,8 +207,12 @@ export async function startLedgerAgent(options: {
   mcp: (tenant: string) => string;
   key: string;
   looksIn: readonly string[];
+  /** Told of every request before the agent sets to work on it: the first is 1. */
+  onTask?: (count: number) => void;
 }): Promise<{ url: string; close(): Promise<void> }> {
+  let tasks = 0;
   const work = async (message: string): Promise<string> => {
+    options.onTask?.((tasks += 1));
     const told: string[] = [];
     for (const tenant of options.looksIn) {
       const client = new Client({ name: 'agent', version: '1.0.0' });

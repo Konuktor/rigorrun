@@ -1,7 +1,8 @@
 /**
- * One case under its heading, as the terminal shows it: what the agent said,
- * what the system itself shows beneath that, what the reads covered, then what
- * RigorRun saw and what it could not check.
+ * One case under its heading, as the terminal shows it: why it has no verdict,
+ * when nothing below says so, what the agent said, what the system itself shows
+ * beneath that, what the reads covered, then what RigorRun saw and what it
+ * could not check.
  *
  * Every word is the result's own (see `explainCase`): the system's lines come
  * from the result under the system's own name, so nothing here knows which
@@ -23,6 +24,10 @@ export interface CaseLineLimits {
   readScope: boolean;
 }
 
+/** Enough for what a server said when it turned a request away, not for a page of HTML. */
+const REASON_CHARS = 400;
+
+const LABEL_WHY = 'why';
 const LABEL_SAID = 'agent said';
 const LABEL_SAW = 'RigorRun saw';
 const LABEL_NOT_CHECKED = 'not checked';
@@ -30,6 +35,9 @@ const LABEL_READ = 'read';
 
 export function caseLines(explained: CaseExplanation, limits: CaseLineLimits): string[] {
   const rows: [label: string, text: string][] = [];
+  if (explained.why !== undefined) {
+    rows.push([LABEL_WHY, clip(explained.why.replace(/\s+/g, ' ').trim(), REASON_CHARS)]);
+  }
   rows.push([LABEL_SAID, clip(explained.claim.split('\n')[0]!, limits.claim)]);
 
   const reality = explained.reality;

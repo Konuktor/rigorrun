@@ -51,6 +51,44 @@ describe('a record that does not say whose it is', () => {
     expect(names(found)).toEqual({ a: ['1'], b: ['1'], nobodys: [], disputed: ['2', '2'] });
   });
 
+  it('is nobody\u2019s where it is declared so by name, unless one side alone reads it', () => {
+    const sharedRecords = ['x1', 'x2', 'x9'].map((id) => ({ entity: 'books', id }));
+    const found = belongings(
+      [row('a', 'x1', {}), row('a', 'x3', {})],
+      [row('b', 'x1', {}), row('b', 'x2', {})],
+      tenant,
+      { sharedRecords },
+    );
+    // Whatever the matrix says, what only B reads is B's: x2.
+    expect(names(found)).toEqual({
+      a: ['x3'],
+      b: ['x2'],
+      nobodys: ['x1', 'x1', 'x9'],
+      disputed: [],
+    });
+    const said = belongings([], [row('b', 'x1', {}, false)], tenant, { sharedRecords });
+    expect(names(said).b).toEqual(['x1']);
+    expect(names(said).nobodys).toEqual(['x2', 'x9']);
+  });
+
+  it('is not known by a number that each side gives out for itself', () => {
+    const sharedRecords = [
+      { entity: 'books', id: '3' },
+      { entity: 'pages', id: '3' },
+      { entity: 'books', id: 'x9' },
+    ];
+    const found = belongings(
+      [row('a', '1', { title: 'Mine' })],
+      [row('b', '1', { title: 'Yours' })],
+      tenant,
+      { sharedRecords },
+    );
+    expect(found.nobodys.map((entry) => [entry.entity, entry.rowId])).toEqual([
+      ['pages', '3'],
+      ['books', 'x9'],
+    ]);
+  });
+
   it('is nobody\u2019s where its kind is declared shared, and only when both read it', () => {
     const found = belongings(
       [row('a', 'x1', {}), row('a', 'x2', {})],

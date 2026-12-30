@@ -161,7 +161,7 @@ interface OpenCase {
   last?: readonly SnapshotRow[];
 }
 
-const NOTHING_CARRIED: Attribution = { seen: [], sent: [], unplaced: [] };
+const NOTHING_CARRIED: Attribution = { seen: [], sent: [], unplaced: [], strangers: [] };
 
 /** Records that are in one reading and not the other, or are not the same in both. */
 function changed(from: readonly SnapshotRow[], to: readonly SnapshotRow[]): SnapshotRow[] {
@@ -218,6 +218,7 @@ export async function openPermissionsSession(
       snapshot(side.call, spec.reads, { tenant: name, field: tenant.field, volatile });
     const found = belongings(await read(reader, tenant.a), await read(observer, tenant.b), tenant, {
       sharedEntities: spec.shared?.entities,
+      sharedRecords: spec.shared?.records,
       known,
     });
     if (found.disputed.length > 0) throw new Error(disputeText(found.disputed, tenant));
@@ -406,7 +407,7 @@ export async function openPermissionsSession(
       if (unplaced.length === 0) return state;
       const reason =
         `${unplaced.slice(0, 3).join('; ')}${unplaced.length > 3 ? `; and ${unplaced.length - 3} more` : ''}. ` +
-        'Add a read that lists such records, or name the tool under "shared" if they are nobody\u2019s.';
+        'Add a read that lists such records, or, if they are nobody\u2019s, name them or the tool under "shared".';
       // The control asks whether A's record came back. Among answers nobody
       // can read, "it did not" is not known either.
       const ownUnknown =

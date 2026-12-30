@@ -40,6 +40,9 @@ alone, counts only when the rest of the record agrees, or when the answer is the
 record inside a placed one, with nothing of its own to go by, is taken as that one's. A record nobody
 can place, and an answer in prose, leave the reads check `UNVERIFIABLE` with the tool named, unless
 the matrix declares the tool or the owner `shared`. A record of B's is never excused by `shared`.
+_Added 2026-12-30, after Stage 3:_ `shared.records` names single records that are nobody's, such as those
+of the person whose credential the agent has. What the reads say of a record goes before it. Records in
+a text, one JSON object to a line, are records, not prose.
 
 Fingerprints are for text, where no record can be told apart: the reply, a call's arguments, an error,
 a sentence. They are distinctive values from B's snapshot (`fingerprint_fields`) plus any planted
@@ -112,6 +115,7 @@ flag lowers; a real `FAIL`, or a failed control, comes first.
 [PHASE-4-STAGE-3-SERVERS.md](PHASE-4-STAGE-3-SERVERS.md): records without a tenant field, other names for
 an identifier, `{{tenant}}` in the address, the headers and the arguments, `for_each` over several
 arguments, `lookups`, `messages`, no `person`, `volatile_fields`, `shared.entities`. L5 to L9 stay out.
+`shared.records` came after the servers had been tried, because of what n8n showed.
 
 ## Work split
 

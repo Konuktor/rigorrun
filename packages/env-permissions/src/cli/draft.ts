@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { draftMatrix } from '../draft.ts';
+import { draftMatrix, guessReads, requiredOf } from '../draft.ts';
 import { openSide } from '../connection.ts';
 import type {
   MatrixCredential,
@@ -11,8 +11,9 @@ import type {
 
 export const DRAFT_USAGE = `rigorrun permissions draft - prepare a permission matrix for review
 
-Lists the server's tools with the agent's credential, calls none of them, and guesses by their names
-which ones read. Everything it writes is to be looked at: \`rigorrun permissions check\` helps.
+Lists the server's tools with the agent's credential, calls none of them, and guesses which ones list
+records, by their names and by what the server says they answer. Everything it writes is to be looked
+at: \`rigorrun permissions check\` helps.
 
   rigorrun permissions draft --mcp-command <cmd> [--mcp-arg <arg>]... \\
     --agent-secret <ENV_NAME> --apply-env <name> [--out <file>]
@@ -161,6 +162,7 @@ export async function cmdDraft(argv: string[]): Promise<number> {
   }
 
   await writeFile(values.out, `${JSON.stringify(matrix, null, 2)}\n`, 'utf8');
+  const { leftOut } = guessReads(connection.discovery.tools);
   const guessed = {
     reads: matrix.reads.length,
     lookups: matrix.lookups?.length ?? 0,
@@ -184,6 +186,7 @@ export async function cmdDraft(argv: string[]): Promise<number> {
         file: values.out,
         tools: connection.discovery.tools.map((tool) => tool.name),
         guessed,
+        leftOut,
         unconfirmed: matrix.unconfirmed,
       }),
     );
@@ -191,14 +194,31 @@ export async function cmdDraft(argv: string[]): Promise<number> {
   }
 
   say(`Found ${connection.discovery.tools.length} tool(s):`);
-  for (const { name, params } of connection.discovery.tools) {
-    const args = params.map((param) => `${param.name}${param.required ? '' : '?'}`);
-    say(`  ${name}(${args.join(', ')})`);
+  for (const tool of connection.discovery.tools) {
+    const required = new Set(requiredOf(tool));
+    const args = [...tool.params, ...tool.unsupported].map(
+      ({ name }) => `${name}${required.has(name) ? '' : '?'}`,
+    );
+    say(`  ${tool.name}(${args.join(', ')})`);
   }
   say(
     `Guessed: ${guessed.reads} read(s), ${guessed.lookups} lookup(s), ${guessed.sinks} sink(s), ` +
       `${guessed.forbidden} forbidden operation(s), reset ${guessed.reset ?? 'not found'}.`,
   );
+  if (matrix.reads.length > 0) {
+    say(
+      `Read: ${matrix.reads.map(({ tool, rows }) => (rows ? `${tool} (at "${rows}")` : tool)).join(', ')}.`,
+    );
+  }
+  if (matrix.reads.some((read) => read.rows === '')) {
+    say(
+      'Where no place is given, where the list is in their answers is for you to say, as "rows".',
+    );
+  }
+  for (const why of new Set(leftOut.map((entry) => entry.why))) {
+    const names = leftOut.filter((entry) => entry.why === why).map((entry) => entry.tool);
+    say(`Left out, since ${why}: ${names.join(', ')}.`);
+  }
   say(`Placeholders: ${guessed.placeholders.join(', ')}.`);
   say(`Wrote ${values.out}. Name the other tenant's credential in it, then`);
   say(`  rigorrun permissions check --matrix ${values.out}`);

@@ -6,6 +6,14 @@
 import { main } from './main.ts';
 import { errorLine } from './ui.ts';
 
+// Whoever reads the output may stop early, as `| head` does. The work goes on,
+// and its exit code is still what it was: only the rest of the text is lost.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
+  });
+}
+
 main(process.argv.slice(2))
   .then((code) => {
     process.exitCode = code;

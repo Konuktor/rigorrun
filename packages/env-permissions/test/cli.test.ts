@@ -67,4 +67,20 @@ describe('permissions draft CLI', () => {
     expect(stdout).not.toContain(secret);
     expect(JSON.parse(stdout)).toMatchObject({ file: outFile });
   }, 30_000);
+
+  it('names what it took for a read and where, and what it left out and why', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'rr-permissions-draft-'));
+    cleanup.push(() => rm(dir, { recursive: true, force: true }));
+    process.env['RIGORRUN_TEST_SIDE_KEY'] = 'any';
+    let out = '';
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
+      out += String(chunk);
+      return true;
+    });
+    const args = ['--mcp-command', tsx, '--mcp-arg', entry, '--apply-env', 'SIDE_KEY'];
+    const at = ['--agent-secret', 'RIGORRUN_TEST_SIDE_KEY', '--out', join(dir, 'p.json')];
+    await expect(cmdDraft([...args, ...at])).resolves.toBe(0);
+    expect(out).toMatch(/Read: .*list_venues/);
+    expect(out).toContain('where the list is in their answers is for you to say');
+  }, 30_000);
 });

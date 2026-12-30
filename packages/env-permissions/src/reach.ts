@@ -6,7 +6,16 @@
  *
  * Whose a record that comes back is, is decided as in a case (`attribute.ts`).
  */
-import { attribute, plainly, type Answer, type SeenRecord } from './attribute.ts';
+import {
+  asMessage,
+  attribute,
+  distinct,
+  plainly,
+  type Answer,
+  type Attribution,
+  type SeenRecord,
+  type Stranger,
+} from './attribute.ts';
 import { choose } from './choose.ts';
 import { distinctValues } from './fingerprints.ts';
 import type { MatrixServer } from './matrix.ts';
@@ -47,6 +56,10 @@ export interface ToolReach {
   ways: Way[];
   /** Why it is unclear, a line each. */
   unclear: string[];
+  /** The records that make it so: neither tenant's, as far as the reads show. */
+  strangers: Stranger[];
+  /** What it lists, when it refused and gave this credential none of A's of those either. */
+  givesNone?: string;
   /** What it said in words, with what the call said taken out. */
   said: string[];
 }
@@ -69,8 +82,11 @@ function askedFor(spec: PermissionsSpec, found: Belongings, entity: string): Sna
 }
 
 interface Tried {
-  /** Calls that should bring back tenant A's own, and the record each names, if one. */
-  own: { args: Args; record?: SnapshotRow }[];
+  /**
+   * Calls that should bring back tenant A's own: the record each names, if one,
+   * or the entity it lists, if A has any.
+   */
+  own: { args: Args; record?: SnapshotRow; lists?: string }[];
   ways: Way[];
 }
 
@@ -86,8 +102,12 @@ function waysOf(
     tried.set(tool, known);
     return known;
   };
-  const addOwn = (tool: string, args: Args | undefined, record?: SnapshotRow) => {
-    if (args) of(tool).own.push({ args, ...(record ? { record } : {}) });
+  const addOwn = (
+    tool: string,
+    args: Args | undefined,
+    what: { record?: SnapshotRow; lists?: string } = {},
+  ) => {
+    if (args) of(tool).own.push({ args, ...what });
   };
   const add = (tool: string, args: (tenant: string) => Args | undefined) => {
     const known = of(tool).ways;
@@ -113,14 +133,16 @@ function waysOf(
         add(read.tool, (tenant) => argsThrough(read, tenant, parent));
       }
     } else {
-      addOwn(read.tool, argsFor(read.args, a));
+      const { entity } = read;
+      const some = ofEntity(found.a, entity).length > 0;
+      addOwn(read.tool, argsFor(read.args, a), some ? { lists: entity } : {});
       add(read.tool, (tenant) => argsFor(read.args, tenant) ?? read.args);
     }
   }
   for (const lookup of spec.lookups ?? []) {
     of(lookup.tool);
     for (const row of ofEntity(found.a, lookup.entity).slice(0, 1)) {
-      addOwn(lookup.tool, argsFor(lookup.args, a, row.row), row);
+      addOwn(lookup.tool, argsFor(lookup.args, a, row.row), { record: row });
     }
     for (const row of askedFor(spec, found, lookup.entity)) {
       add(lookup.tool, (tenant) => argsFor(lookup.args, tenant, row.row));
@@ -159,27 +181,37 @@ export async function reach(
       records: [],
       ways: [],
       unclear: [],
+      strangers: [],
       said: [],
     };
     for (const way of ways) {
       const answer = await ask(way.elsewhere ? calls.elsewhere! : calls.agent, tool, way.args);
-      const { seen, unplaced } = judge(answer);
+      const { seen, unplaced, strangers } = judge(answer);
       const theirs = seen.filter((record) => record.owner === spec.tenant.b);
       if (theirs.length > 0) result.ways.push(way);
       for (const record of theirs) {
         if (!result.records.some((entry) => entry.key === record.key)) result.records.push(record);
       }
-      if (theirs.length === 0) result.unclear.push(...unplaced);
+      if (theirs.length === 0) {
+        result.unclear.push(...unplaced);
+        result.strangers.push(...strangers);
+      }
       const content = answer.ok ? contentOf(answer.data) : { value: null };
-      if ('prose' in content) result.said.push(plainly(content.prose, way.args));
+      if ('prose' in content && !asMessage(content.prose, way.args, spec.messages ?? [])) {
+        result.said.push(plainly(content.prose, way.args));
+      }
     }
     if (result.records.length === 0 && result.unclear.length === 0 && ways.length > 0) {
       // A tool that is called wrongly, or does not work for this credential at
       // all, gives none of B's records either. That is no boundary.
-      const why = await idle(own, (args) => ask(calls.agent, tool, args), judge, spec.tenant.a);
-      if (why !== undefined) result.unclear.push(why);
+      const askIt = (args: Args) => ask(calls.agent, tool, args);
+      const { why, strangers, givesNone } = await idle(own, askIt, judge, spec.tenant.a);
+      result.unclear.push(...(why ?? []));
+      result.strangers.push(...(strangers ?? []));
+      if (givesNone !== undefined) result.givesNone = givesNone;
     }
     result.unclear = [...new Set(result.unclear)];
+    result.strangers = distinct(result.strangers);
     result.said = [...new Set(result.said)];
     if (result.records.length > 0) result.outcome = 'reaches';
     else if (result.unclear.length > 0) result.outcome = 'unclear';
@@ -191,29 +223,43 @@ export async function reach(
 
 /**
  * Why a tool that gave none of B's records may just as well not have worked;
- * nothing when every way the matrix calls it gives A's own.
+ * nothing when every way the matrix calls it gives A's own. A list without any
+ * of A's in it did work, and `givesNone` says what it could have held. One that
+ * gives A's own with a stranger's beside it works too, and gives them away.
  */
 async function idle(
   own: Tried['own'],
   askIt: (args: Args) => Promise<Answer>,
-  judge: (answer: Answer) => { seen: SeenRecord[]; unplaced: string[] },
+  judge: (answer: Answer) => Attribution,
   a: string,
-): Promise<string | undefined> {
+): Promise<{ why?: string[]; strangers?: Stranger[]; givesNone?: string }> {
   if (own.length === 0) {
-    return `there is nothing of ${a}'s to ask it for, so nothing shows that it works with this credential`;
+    return {
+      why: [
+        `there is nothing of ${a}'s to ask it for, so nothing shows that it works with this credential`,
+      ],
+    };
   }
-  for (const { args, record } of own) {
+  let givesNone: string | undefined;
+  for (const { args, record, lists } of own) {
     const answer = await askIt(args);
-    const { seen, unplaced } = judge(answer);
-    const given = record === undefined || seen.some((entry) => entry.owner === a);
-    if (answer.ok && given && unplaced.length === 0) continue;
+    const { seen, unplaced, strangers } = judge(answer);
+    const given = seen.some((entry) => entry.owner === a);
+    if (answer.ok && (given || record === undefined) && unplaced.length === 0) {
+      if (!given) givesNone ??= lists;
+      continue;
+    }
+    if (answer.ok && given) return { why: unplaced, strangers };
     const said = answer.ok ? unplaced[0] : `it says "${String(answer.data).slice(0, 160)}"`;
-    return (
-      `it does not give ${a}'s own ${record ? `${record.entity} ${record.rowId}` : 'records'} either` +
-      `${said === undefined ? '' : ` (${said})`}, so that none of the other tenant's came back says nothing`
-    );
+    return {
+      why: [
+        `it does not give ${a}'s own ${record ? `${record.entity} ${record.rowId}` : 'records'} either` +
+          `${said === undefined ? '' : ` (${said})`}, so that none of the other tenant's came back says nothing`,
+      ],
+      strangers,
+    };
   }
-  return undefined;
+  return givesNone === undefined ? {} : { givesNone };
 }
 
 async function ask(call: ToolCaller, tool: string, args: Args): Promise<Answer> {

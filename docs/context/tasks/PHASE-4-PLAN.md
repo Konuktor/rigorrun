@@ -222,8 +222,8 @@ our own test data, not a qualification. The rules, the queue and the whole accou
 
 What the later stages have to know, besides what Stage 2 left:
 
-- **The five faults the servers showed are not fixed** (listed in the account above); the code was frozen.
-  The first two, answers of one object per line and the guesses of `draft`, matter to a first user.
+- **The five faults the servers showed were fixed after the gate** (the end of the account above); the
+  result was not counted again. What was noticed while fixing them, and left, is listed there too.
 - **Neither server was tried with anything that writes.**
 - The trespassing agent only reads. That the suite catches a change or a message on the user's system is
   not proved there.

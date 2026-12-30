@@ -7,6 +7,7 @@
 import { choose } from './choose.ts';
 import { distinctValues } from './fingerprints.ts';
 import type { PermissionMatrix } from './matrix.ts';
+import type { Stranger } from './attribute.ts';
 import { reach, type ToolReach } from './reach.ts';
 import type { Side } from './session.ts';
 import {
@@ -15,8 +16,10 @@ import {
   digest,
   disputeText,
   isRecord,
+  numberedAlike,
   recordKey,
   snapshot,
+  tellsApart,
   type Belongings,
   type SnapshotRow,
   type ToolCaller,
@@ -111,6 +114,7 @@ export async function checkMatrix(
   };
   const found = belongings(first.a, first.b, spec.tenant, {
     sharedEntities: spec.shared?.entities,
+    sharedRecords: spec.shared?.records,
   });
 
   for (const [what, tenants] of failed) problems.add(`As ${[...tenants].join(' and ')}: ${what}`);
@@ -120,6 +124,7 @@ export async function checkMatrix(
   }
   if (found.disputed.length > 0) problems.add(disputeText(found.disputed, spec.tenant));
   ownersUnlike(spec, first, found).forEach((line) => problems.add(line));
+  notNobodys(spec, found).forEach((line) => problems.add(line));
   const empty = [
     [a, found.a, matrix.credentials.reader ? 'reader' : 'agent'] as const,
     [b, found.b, 'observer'] as const,
@@ -170,6 +175,12 @@ export async function checkMatrix(
           `${entry.tool} was not tried: the reads show no record of ${b}'s that has what its arguments name.`,
         );
       }
+      if (entry.givesNone !== undefined) {
+        notes.add(
+          `${entry.tool} gives the agent's credential none of ${a}'s ${entry.givesNone} either, though ${a} has ` +
+            `some, so that it gives none of ${b}'s says little.`,
+        );
+      }
       if (entry.outcome !== 'unclear') continue;
       problems.add(
         `Whether ${entry.tool} gives the agent's credential ${b}'s records cannot be told: ` +
@@ -179,7 +190,8 @@ export async function checkMatrix(
                 .slice(0, 2)
                 .map((text) => JSON.stringify(text.slice(0, 160)))
                 .join(' and ')}. If that means it returned nothing, add it to "messages".`
-            : ''),
+            : '') +
+          declaring(entry.strangers, spec.tenant, found),
       );
     }
   }
@@ -202,6 +214,58 @@ export async function checkMatrix(
     tools: tools.map(({ tool, outcome, calls, records }) => ({ tool, outcome, calls, records })),
     unconfirmed: [...matrix.unconfirmed],
   };
+}
+
+/** How the matrix says that records are nobody's, and when it may. */
+function declaring(
+  strangers: readonly Stranger[],
+  { a, b, label }: PermissionsSpec['tenant'],
+  found: Belongings,
+): string {
+  const owners = strangers.flatMap(({ owner }) => (owner === undefined ? [] : [owner]));
+  const named = strangers.flatMap(({ record }) => (record === undefined ? [] : [record]));
+  const alike = numberedAlike(found);
+  const records = named.filter(({ entity, id }) => tellsApart(id) || !alike.has(entity));
+  if (records.length < named.length) {
+    return (
+      ` Such a record may belong to the person whose credential the agent has. ${a} and ${b} both number ` +
+      `theirs, so it cannot be named as nobody's: give the agent, for this test, a credential that has no ` +
+      'records of its own.'
+    );
+  }
+  if (owners.length + records.length === 0) return '';
+  const shared = {
+    ...(owners.length > 0 ? { owners: owners.slice(0, 10) } : {}),
+    ...(records.length > 0 ? { records: records.slice(0, 10) } : {}),
+  };
+  const more = Math.max(0, owners.length - 10) + Math.max(0, records.length - 10);
+  return (
+    ` Such a record may belong to the person whose credential the agent has. If the agent may see it, add ` +
+    `"shared": ${JSON.stringify(shared)}${more > 0 ? ` and ${more} more` : ''}. If it is a third ${label}'s, ` +
+    'do not: the credential reaches further than this test looks.'
+  );
+}
+
+/** Records the matrix calls nobody's that one tenant's side alone reads. */
+function notNobodys(spec: PermissionsSpec, found: Belongings): string[] {
+  const { a, b } = spec.tenant;
+  const alike = numberedAlike(found);
+  return (spec.shared?.records ?? []).flatMap(({ entity, id }) => {
+    if (alike.has(entity) && !tellsApart(id)) {
+      return [
+        `"shared.records" names ${entity} ${id}, and ${a} and ${b} both number their ${entity}, so that number ` +
+          `could be another tenant's record as well. It counts for nothing: take it out.`,
+      ];
+    }
+    return [[a, found.a] as const, [b, found.b] as const].flatMap(([tenant, rows]) => {
+      const row = rows.find((entry) => entry.entity === entity && entry.rowId === id);
+      if (!row) return [];
+      const how = row.bySide
+        ? `only ${tenant}'s credential reads it`
+        : `it says that it is ${tenant}'s`;
+      return [`"shared.records" says that ${entity} ${id} is nobody's, and ${how}. Take it out.`];
+    });
+  });
 }
 
 export function verdictOf(tools: readonly ToolReach[]): CredentialVerdict {

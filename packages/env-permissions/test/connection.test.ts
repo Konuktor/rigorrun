@@ -121,6 +121,17 @@ describe('credential-aware MCP connections', () => {
       { id: 1 },
       { id: 2 },
     ]);
+    // One line per item means the same, also when it takes several parts.
+    const both = '{"id":1}\n{"id":2}\n';
+    await expect(callContent(text(both), 'lines_tool', {})).resolves.toEqual([
+      { id: 1 },
+      { id: 2 },
+    ]);
+    await expect(callContent(text(both, '{"id":3}'), 'lines_tool', {})).resolves.toEqual([
+      { id: 1 },
+      { id: 2 },
+      { id: 3 },
+    ]);
   });
 
   it('opens a live stdio server and reads a JSON tool result', async () => {

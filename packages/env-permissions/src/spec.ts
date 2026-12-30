@@ -35,7 +35,7 @@ export interface PermissionsSpec {
   plant?: { tool: string; args: Record<string, unknown> };
   /** A change to A's own record that shows the agent works, when its calls are not seen. */
   control?: { ask: string; entity: string; field: string };
-  /** Tools and tenant values whose records are nobody's. */
+  /** Tools, tenant values and records that are nobody's. */
   shared?: SharedSpec;
   audit?: { rows: string; owner_field: string; actor_field: string; observer_actor: string };
   sinks?: { tool: string; recipient_arg: string }[];
@@ -87,6 +87,9 @@ export function specFromMatrix(matrix: PermissionMatrix): PermissionsSpec {
             ...(matrix.shared.tools ? { tools: [...matrix.shared.tools] } : {}),
             ...(matrix.shared.owners ? { owners: [...matrix.shared.owners] } : {}),
             ...(matrix.shared.entities ? { entities: [...matrix.shared.entities] } : {}),
+            ...(matrix.shared.records
+              ? { records: matrix.shared.records.map((record) => ({ ...record })) }
+              : {}),
           },
         }
       : {}),

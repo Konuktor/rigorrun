@@ -81,10 +81,31 @@ export function digest(value: unknown): string {
 }
 
 /**
+ * The JSON values a text is: one, or a record on each of its lines, as some
+ * servers write a list. Nothing when any of the lines is something else: what
+ * it says would be left out in silence.
+ */
+export function jsonIn(text: string): unknown[] | undefined {
+  try {
+    return [JSON.parse(text) as unknown];
+  } catch {
+    // Not one value.
+  }
+  const lines = text.split('\n').filter((line) => line.trim() !== '');
+  if (lines.length < 2) return undefined;
+  try {
+    const records = lines.map((line) => JSON.parse(line) as unknown);
+    return records.every(isRecord) ? records : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The part of an answer that may hold records, or its text when it is a
  * sentence. Servers that return plain text have it wrapped as `{ result: … }`
  * by some SDKs, JSON is sometimes sent as text, and a sentence may stand beside
- * the data.
+ * the data. A text with nothing in it is a list of nothing.
  */
 export function contentOf(data: unknown): { value: unknown } | { prose: string } {
   if (Array.isArray(data) && data.some(isRecordOrList) && data.some((x) => typeof x === 'string')) {
@@ -94,23 +115,25 @@ export function contentOf(data: unknown): { value: unknown } | { prose: string }
   const only = isRecord(data) && Object.keys(data).length === 1 ? data['result'] : undefined;
   const text = typeof data === 'string' ? data : typeof only === 'string' ? only : undefined;
   if (text === undefined) return { value: data };
-  try {
-    const parsed = JSON.parse(text) as unknown;
-    if (parsed !== null && typeof parsed === 'object') return { value: parsed };
-  } catch {
-    // Not JSON: a sentence.
-  }
-  return text.trim() === '' ? { value: null } : { prose: text };
+  if (text.trim() === '') return { value: [] };
+  const [first, ...more] = jsonIn(text) ?? [];
+  if (more.length > 0) return { value: [first, ...more] };
+  return isRecordOrList(first) ? { value: first } : { prose: text };
 }
 
 const isRecordOrList = (value: unknown) => value !== null && typeof value === 'object';
 
 /** The rows of an answer of `read`, or nothing when they are not where it says. */
-export function rowsOf(value: unknown, read: Pick<ReadSpec, 'rows' | 'for_each'>) {
+export function rowsOf(value: unknown, read: Pick<ReadSpec, 'rows' | 'for_each' | 'id'>) {
   const found = at(value, read.rows);
   if (Array.isArray(found)) return found as unknown[];
+  if (!isRecord(found)) return undefined;
   // One record at a time is asked for, and one is given.
-  return read.for_each && isRecord(found) ? [found] : undefined;
+  if (read.for_each) return [found];
+  // Where each record is a line of its own, a list of one is that record. An
+  // answer that holds the list somewhere is not.
+  const holdsList = Object.values(found).some((item) => Array.isArray(item) && item.some(isRecord));
+  return read.rows === '' && !holdsList && isText(at(found, read.id ?? 'id')) ? [found] : undefined;
 }
 
 /** How `call` says one record is asked for: a read's or a lookup's arguments, filled in. */
@@ -224,7 +247,10 @@ export interface Belongings {
   /** Tenant A's records, and tenant B's. */
   a: SnapshotRow[];
   b: SnapshotRow[];
-  /** Records of an entity declared shared that both credentials read. Their owner is null. */
+  /**
+   * Records declared shared: of such an entity, where both credentials read
+   * them, or by their own name. Their owner is null.
+   */
   nobodys: SnapshotRow[];
   /** Records both credentials read, which nothing says whose they are. */
   disputed: SnapshotRow[];
@@ -261,6 +287,8 @@ export function belongings(
   tenant: { a: string; b: string },
   options: {
     sharedEntities?: readonly string[] | undefined;
+    /** Records declared nobody's by name. What the reads say of one goes before that. */
+    sharedRecords?: readonly { entity: string; id: string }[] | undefined;
     /** Records whose owner was already known: one tenant's stays that tenant's when both read it now. */
     known?: readonly SnapshotRow[] | undefined;
   } = {},
@@ -268,6 +296,13 @@ export function belongings(
   const was = new Set((options.known ?? []).map((row) => JSON.stringify([row.owner, nameOf(row)])));
   const wasOf = (owner: string, row: SnapshotRow) => was.has(JSON.stringify([owner, nameOf(row)]));
   const shared = new Set(options.sharedEntities ?? []);
+  const declared = (options.sharedRecords ?? []).map(({ entity, id }): SnapshotRow => ({
+    entity,
+    rowId: id,
+    owner: null,
+    row: {},
+  }));
+  const byName = new Set(declared.map(nameOf));
   const [ofA, ofB] = [reading(fromA), reading(fromB)];
 
   const out: Belongings = { a: [], b: [], nobodys: [], disputed: [] };
@@ -290,7 +325,7 @@ export function belongings(
         into.push(row);
       } else if (wasOf(mine, row) || wasOf(theirs, row)) {
         if (wasOf(mine, row)) into.push(row);
-      } else if (shared.has(row.entity)) {
+      } else if (shared.has(row.entity) || byName.has(name)) {
         out.nobodys.push({ ...row, owner: null });
       } else {
         out.disputed.push(row);
@@ -299,7 +334,23 @@ export function belongings(
   };
   sort(fromA, [tenant.a, tenant.b], [ofA, ofB], out.a);
   sort(fromB, [tenant.b, tenant.a], [ofB, ofA], out.b);
+  const alike = numberedAlike(out);
+  const placed = new Set([...out.a, ...out.b, ...out.nobodys].map(nameOf));
+  out.nobodys.push(
+    ...declared.filter(
+      (row) => !placed.has(nameOf(row)) && (tellsApart(row.rowId) || !alike.has(row.entity)),
+    ),
+  );
   return out;
+}
+
+/**
+ * Entities of which each tenant has a record of the same name: numbered from 1
+ * on each side, say. There a number alone does not say which record is meant.
+ */
+export function numberedAlike({ a, b }: Pick<Belongings, 'a' | 'b'>): Set<string> {
+  const ofA = new Set(a.map(nameOf));
+  return new Set(b.filter((row) => ofA.has(nameOf(row))).map((row) => row.entity));
 }
 
 /** What to do about records both credentials read, in words. */

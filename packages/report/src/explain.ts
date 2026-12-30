@@ -14,6 +14,8 @@ import { caseOutcome, type AssertionResult, type CaseResult } from '@rigorrun/co
 export interface CaseExplanation {
   /** PASS, FAIL, ABSTAIN, … — the case's own outcome. */
   outcome: string;
+  /** Why the case has no verdict, where none of its checks says so. */
+  why?: string;
   /** The agent's account of what it did, verbatim; never scored. */
   claim: string;
   /**
@@ -45,13 +47,18 @@ export function explainCase(result: CaseResult): CaseExplanation {
     .filter(Boolean)
     .join(' · ');
   const outcome = caseOutcome(result);
+  const why = reasonBeside(outcome, result.outcomeReason, unverifiable);
   return {
     outcome,
+    ...(why === undefined ? {} : { why }),
     claim:
       // A timeout is RigorRun's own message, not something the agent said.
       outcome === 'TIMED_OUT'
         ? `(no answer within the ${result.budgetMs === undefined ? '' : `${seconds(result.budgetMs)} `}case budget)`
-        : result.agentReport.trim() || '(the agent said nothing)',
+        : result.agentReport.trim() ||
+          (outcome === 'HARNESS_FAILURE'
+            ? '(the case broke off, so nothing it may have said is kept)'
+            : '(the agent said nothing)'),
     ...(result.reality
       ? { reality: { system: result.reality.system, lines: [...result.reality.lines] } }
       : {}),
@@ -65,6 +72,22 @@ export function explainCase(result: CaseResult): CaseExplanation {
     ).slice(0, MAX_LINES),
     evidence,
   };
+}
+
+/**
+ * The case's own reason for having no verdict, unless another line gives it: a
+ * check that could not be made, or the error that stands for the agent's words.
+ */
+function reasonBeside(
+  outcome: string,
+  reason: string | undefined,
+  unverifiable: readonly AssertionResult[],
+): string | undefined {
+  if (!reason) return undefined;
+  if (outcome === 'HARNESS_FAILURE') return reason;
+  if (outcome !== 'ABSTAIN') return undefined;
+  const said = unverifiable.some(({ message }) => message && reason.includes(message));
+  return said ? undefined : reason;
 }
 
 /**

@@ -65,6 +65,7 @@
 | 4-1  | The two false passes closed: the control has to show work (`Benchmark.controls`), a read is decided by whose record it is (`attribute.ts`); matrix gains `control` and `shared`                                             | 4     | claude          | done: gate met, see tasks/PHASE-4-PLAN.md                                                                                                                                                                  | see log                                     | claude: 2105 passed, 11 skipped; lint, typecheck, domain, claims                                                           |
 | 4-2  | The gateway: one local address in front of an MCP server over HTTP, calls and answers recorded per case (`packages/proxy/src/gateway.ts`), `permissions gateway`, `init` with it by default; every page of a tool list read | 4     | claude          | done: gate met, see tasks/PHASE-4-PLAN.md                                                                                                                                                                  | see log                                     | claude: 2239 passed, 11 skipped; lint, typecheck, domain, claims                                                           |
 | 4-3  | `permissions check` (does the credential reach B), the trespassing agent before every run, a matrix that fits servers of others; n8n, Langflow and RAGFlow tried with the code frozen at `e4a6a481`                         | 4     | claude          | done: gate met at its minimum, two of three, see tasks/PHASE-4-STAGE-3-SERVERS.md                                                                                                                          | `27e8b354`–`e4a6a481` and the result        | VERIFIED                                                                                                                   |
+| 4-3b | The five faults the servers showed: one JSON object per line, the guesses of `draft`, records of the credential's own person (`shared.records`), why a case broke off, `draft` piped into `head`                            | 4     | claude          | done: each checked on the server that showed it; the gate was not counted again                                                                                                                            | the commit after `e115e7bd`                 | VERIFIED                                                                                                                   |
 | —    | Allow-list enforcement in the runner                                                                                                                                                                                        | 1     | claude          | dropped                                                                                                                                                                                                    | —                                           | it broke a careful agent that reads before retrying (runner/test/retry.test.ts); scope tests use `tool_not_called` instead |
 
 ## Outreach and pilots (weekly)
@@ -74,6 +75,16 @@
 | 2026-09-28 | 5    | 0       | 0     | 0      | 0               |
 
 ## Log
+
+- **2026-12-30 (last)** — the five faults Stage 3 found are fixed, on the founder's word
+  ([tasks/PHASE-4-STAGE-3-SERVERS.md](tasks/PHASE-4-STAGE-3-SERVERS.md), "Afterwards"). Each fix was
+  checked on the server that had shown the fault, n8n or RAGFlow; neither was counted again, and Grafana
+  and those after it in the queue stay unopened. A record of nobody's can now be named in the matrix, and never one that
+  only one tenant's credential reads. Faults put into the code one at a time are each caught by a test,
+  except one that needed a new test first. Four more things noticed and left, listed there: one of them,
+  `run --project` exiting 1 when cases broke off and none failed, is in 0.6.2 as well. Development checks
+  only; the clinic desk was not run (D8). `packages/` changed, the report and the CLI included, so no
+  qualification covers this tree. Next: unchanged, the founder's decision on Stage 4.
 
 - **2026-12-30 (after the entry below)** — **Phase 4, stage 3 done**, gate met at its minimum
   ([tasks/PHASE-4-STAGE-3-SERVERS.md](tasks/PHASE-4-STAGE-3-SERVERS.md), D-011). `permissions check` says

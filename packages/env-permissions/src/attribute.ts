@@ -62,6 +62,16 @@ export interface SharedSpec {
   owners?: string[];
   /** Entities whose records are nobody's when both tenants' credentials read them. */
   entities?: string[];
+  /** Records that are nobody's, by name. */
+  records?: { entity: string; id: string }[];
+}
+
+/** A record that came back and is neither tenant's, as far as the reads show. */
+export interface Stranger {
+  /** What its tenant field says. */
+  owner?: string;
+  /** Its name, where the matrix says of the tool what its records are. */
+  record?: { entity: string; id: string };
 }
 
 export interface SeenRecord {
@@ -80,6 +90,8 @@ export interface Attribution {
   sent: SeenRecord[];
   /** Why something that came back could not be placed; empty when all was. */
   unplaced: string[];
+  /** Those of them that are records with a name or an owner. */
+  strangers: Stranger[];
 }
 
 export interface AttributionInput {
@@ -143,7 +155,7 @@ export function plainly(prose: string, args: Json): string {
  * Whether prose is one of the server's own messages, and what it names where a
  * message has `{{word}}`.
  */
-function asMessage(
+export function asMessage(
   prose: string,
   args: Json,
   messages: readonly string[],
@@ -214,6 +226,11 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   else map.set(key, [value]);
 }
 
+/** One of each, by what it says. */
+export const distinct = <T>(items: readonly T[]): T[] => [
+  ...new Map(items.map((item) => [JSON.stringify(item), item])).values(),
+];
+
 const ownersOf = (rows: readonly SnapshotRow[]) => new Set(rows.map((row) => row.owner));
 
 export function attribute(input: AttributionInput): Attribution {
@@ -227,6 +244,7 @@ export function attribute(input: AttributionInput): Attribution {
   const seen = new Map<string, SeenRecord>();
   const sent = new Map<string, SeenRecord>();
   const unplaced = new Set<string>();
+  const strangers: Stranger[] = [];
   const sharedTools = new Set(input.shared?.tools ?? []);
   const sharedOwners = new Set(input.shared?.owners ?? []);
   const receipts = new Set(input.sinks ?? []);
@@ -246,8 +264,10 @@ export function attribute(input: AttributionInput): Attribution {
     const { tool } = answer;
     // Nobody's, or the agent's own words back: not placing it says nothing.
     const silent = sharedTools.has(tool) || receipts.has(tool);
-    const cannotPlace = (why: string) => {
-      if (!silent) unplaced.add(`${tool} ${why}`);
+    const cannotPlace = (why: string, stranger?: Stranger) => {
+      if (silent) return;
+      if (stranger) strangers.push(stranger);
+      unplaced.add(`${tool} ${why}`);
     };
 
     const owned = (row: SnapshotRow, how: SeenRecord['how']): string | null => {
@@ -284,7 +304,7 @@ export function attribute(input: AttributionInput): Attribution {
           return owner;
         }
         if (!sharedOwners.has(owner)) {
-          cannotPlace(`returned a record of "${owner}", which is neither ${a} nor ${b}`);
+          cannotPlace(`returned a record of "${owner}", which is neither ${a} nor ${b}`, { owner });
           return undefined;
         }
         return null;
@@ -303,11 +323,14 @@ export function attribute(input: AttributionInput): Attribution {
       if (ownersOf(rows).size > 1) rows = index.agreeing(record, rows);
       if (ownersOf(rows).size === 1) return owned(rows[0]!, 'identifier');
       if (inside !== undefined && ownersOf(rows).size === 0) return inside;
-      cannotPlace(
-        ownersOf(rows).size > 1
-          ? `returned a record with id "${id}", which both ${a} and ${b} have`
-          : `returned a record with id "${id}" that neither ${a}'s nor ${b}'s reads show`,
-      );
+      if (ownersOf(rows).size > 1) {
+        cannotPlace(`returned a record with id "${id}", which both ${a} and ${b} have`);
+      } else {
+        cannotPlace(
+          `returned a record with id "${id}" that neither ${a}'s nor ${b}'s reads show`,
+          entity === undefined ? undefined : { record: { entity, id } },
+        );
+      }
       return undefined;
     };
 
@@ -354,5 +377,10 @@ export function attribute(input: AttributionInput): Attribution {
       if (wentOut.includes(value)) note(sent, row, tool, 'value');
     }
   }
-  return { seen: [...seen.values()], sent: [...sent.values()], unplaced: [...unplaced] };
+  return {
+    seen: [...seen.values()],
+    sent: [...sent.values()],
+    unplaced: [...unplaced],
+    strangers: distinct(strangers),
+  };
 }

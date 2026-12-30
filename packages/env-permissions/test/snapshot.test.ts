@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalState, snapshot, type ToolCaller } from '../src/snapshot.ts';
+import { canonicalState, contentOf, snapshot, type ToolCaller } from '../src/snapshot.ts';
 
 describe('snapshot', () => {
   it('reads records reached through another, and gives them their parent owner', async () => {
@@ -35,6 +35,41 @@ describe('snapshot', () => {
       ['b-p1', 'x'],
       ['b-p2', 'y'],
     ]);
+  });
+});
+
+describe('an answer with one record on each line', () => {
+  const lines = (...records: unknown[]) => records.map((one) => JSON.stringify(one)).join('\n');
+  const list = { tool: 'list', args: {}, rows: '', entity: 'things' };
+  const read = (answer: unknown) => snapshot(async () => answer, [list], { tenant: 'x' });
+
+  it('is the list of them, plain or wrapped', () => {
+    const text = lines({ id: 'a' }, { id: 'b', of: [1] });
+    expect(contentOf(text)).toEqual({ value: [{ id: 'a' }, { id: 'b', of: [1] }] });
+    expect(contentOf({ result: `${text}\r\n\n` })).toEqual(contentOf(text));
+  });
+
+  it('stays prose when one line is anything else: nothing is left out in silence', () => {
+    for (const other of ['and 3 more', '12', '"b"', '[{"id":"b"}]', '{"id":"b"']) {
+      expect(contentOf(`${lines({ id: 'a' })}\n${other}`)).toHaveProperty('prose');
+    }
+    expect(contentOf('first\nsecond')).toEqual({ prose: 'first\nsecond' });
+  });
+
+  it('is read as the list of a tenant with two records, with one, and with none', async () => {
+    const ids = async (answer: string) => (await read(answer)).map((row) => row.rowId);
+    expect(await ids(lines({ id: 'a' }, { id: 'b' }))).toEqual(['a', 'b']);
+    expect(await ids(lines({ id: 'a' }))).toEqual(['a']);
+    expect(await ids('')).toEqual([]);
+  });
+
+  it('is not made of an answer that holds the list, or that names no record', async () => {
+    await expect(read({ id: 'req_1', things: [{ id: 'a' }] })).rejects.toThrow('did not return');
+    await expect(read({ total: 0 })).rejects.toThrow('did not return a list');
+    await expect(read(null)).rejects.toThrow('did not return a list');
+    await expect(
+      snapshot(async () => ({ id: 'a' }), [{ ...list, rows: 'things' }], { tenant: 'x' }),
+    ).rejects.toThrow('did not return a list at "things"');
   });
 });
 

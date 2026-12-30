@@ -48,6 +48,7 @@ const tool = (name: string, outcome: ToolReach['outcome']): ToolReach => ({
   records: [],
   ways: [],
   unclear: [],
+  strangers: [],
   said: [],
 });
 

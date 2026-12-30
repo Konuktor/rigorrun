@@ -30,6 +30,18 @@ describe('the answer of a tool', () => {
     ]);
   });
 
+  it('is one list when it comes a line per item, and never a part of one', () => {
+    const lines = '{"id":"a"}\n{"id":"b"}\n';
+    expect(data(answered({ content: [text(lines)] }))).toEqual([
+      { data: [{ id: 'a' }, { id: 'b' }], ok: true },
+    ]);
+    expect(data(answered({ content: [text(lines), text('{"id":"c"}')] }))).toEqual([
+      { data: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], ok: true },
+    ]);
+    const cutOff = `${lines}{"id":"c`;
+    expect(data(answered({ content: [text(cutOff)] }))).toEqual([{ data: cutOff, ok: true }]);
+  });
+
   it('is prose where prose is all there is, and only searched where it stands beside data', () => {
     expect(data(answered({ content: [text('Nothing found.')] }))).toEqual([
       { data: 'Nothing found.', ok: true },

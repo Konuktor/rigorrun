@@ -64,6 +64,15 @@ describe('the lines under a case', () => {
     expect(lines.join('\n')).not.toContain('Record rec_0001.');
   });
 
+  it('begins with why there is no verdict, when that is what the case has to say', () => {
+    const lines = caseLines(
+      explained({ outcome: 'HARNESS_FAILURE', why: 'HTTP 429:\nToo many requests', saw: [] }),
+      LIMITS,
+    );
+    expect(lines[0]).toMatch(/^ {2}why {10}HTTP 429: Too many requests$/);
+    expect(lines[1]).toContain('agent said');
+  });
+
   it('clips a long claim and marks it clipped', () => {
     expect(clip('x'.repeat(10), 5)).toBe('xxxx…');
     expect(clip('short', 5)).toBe('short');

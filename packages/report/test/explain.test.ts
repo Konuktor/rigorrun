@@ -95,6 +95,40 @@ describe('explaining a case', () => {
     expect(explainCase(result([], { agentReport: '  ' })).claim).toBe('(the agent said nothing)');
   });
 
+  it('says why there is no verdict, where no check of the case tells it', () => {
+    const broken = explainCase(
+      result([], {
+        outcome: 'HARNESS_FAILURE',
+        agentReport: '',
+        outcomeReason: 'RigorRun could not create the records: HTTP 429: Too many requests',
+      }),
+    );
+    expect(broken.why).toContain('HTTP 429: Too many requests');
+    // It may never have been asked: that it was silent is not known.
+    expect(broken.claim).toBe('(the case broke off, so nothing it may have said is kept)');
+
+    const gap = 'not one call of this agent came through http://127.0.0.1:4000';
+    const abstained = (message: string) =>
+      explainCase(
+        result([check({ status: 'UNVERIFIABLE', message })], {
+          outcome: 'ABSTAIN',
+          outcomeReason: gap,
+        }),
+      );
+    expect(abstained('black-box').why).toBe(gap);
+    // Already said, in the line of the check that could not be made.
+    expect(abstained(gap).why).toBeUndefined();
+  });
+
+  it('gives no reason of its own beside a PASS, or where checks failed', () => {
+    const failed = result([check({ status: 'FAIL', message: '2 found' })], {
+      outcomeReason: 'a check — 2 found',
+    });
+    expect(explainCase(failed).why).toBeUndefined();
+    const passed = result([check({})], { outcome: 'PASS', outcomeReason: 'every check passed' });
+    expect(explainCase(passed).why).toBeUndefined();
+  });
+
   it('never puts RigorRun’s own timeout in the agent’s mouth', () => {
     const explained = explainCase(
       result([], {

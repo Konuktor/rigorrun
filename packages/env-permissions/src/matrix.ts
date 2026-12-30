@@ -200,6 +200,14 @@ export const permissionMatrixSchema = z
         owners: z.array(z.string().min(1)).optional(),
         /** Entities whose records are nobody's when both tenants' credentials read them. */
         entities: z.array(z.string().min(1)).optional(),
+        /**
+         * Single records that are nobody's: those of the person whose credential
+         * the agent has, say. One that only A's or only B's credential reads, or
+         * that says whose it is, stays theirs.
+         */
+        records: z
+          .array(z.object({ entity: z.string().min(1), id: z.string().min(1) }).strict())
+          .optional(),
       })
       .strict()
       .optional(),

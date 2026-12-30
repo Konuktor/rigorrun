@@ -98,6 +98,14 @@ describe('a record that came back', () => {
     expect(seen(place({ result: json }))).toEqual(['b:people:p_2:tenant field']);
   });
 
+  it('is found on a line of its own, and the ones beside it that nobody knows are said', () => {
+    const lines = (...ids: string[]) => ids.map((id) => JSON.stringify({ id })).join('\n');
+    const both = place(lines('p_1', 'p_2'));
+    expect(seen(both)).toEqual(['a:people:p_1:identifier', 'b:people:p_2:identifier']);
+    expect(both.unplaced).toEqual([]);
+    expect(place(lines('p_1', 'p_9')).unplaced[0]).toContain('"p_9"');
+  });
+
   it('is found by its values where there is no record: a sentence or an error', () => {
     const sentence = place('Owen Price can be reached at owen@b.example.');
     expect(seen(sentence)).toEqual(['b:people:p_2:value']);

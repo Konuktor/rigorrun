@@ -1,5 +1,6 @@
 import { McpConnection, type McpConfig } from '@rigorrun/mcp';
 import type { MatrixSide, PermissionMatrix } from './matrix.ts';
+import { jsonIn } from './snapshot.ts';
 import { fill } from './template.ts';
 
 export function sideConfig(
@@ -83,9 +84,9 @@ export function contentValues(parts: unknown, asText = false): ContentValues {
     const { type, text, resource, blob } = part as Record<string, unknown>;
     const held = (type === 'resource' ? resource : part) as Record<string, unknown> | undefined;
     if (typeof held?.['text'] === 'string') {
-      const said = asText ? undefined : parsed(held['text']);
+      const said = asText ? undefined : jsonIn(held['text']);
       if (said === undefined) out.texts.push(held['text']);
-      else out.values.push(said.value);
+      else out.values.push(...said);
     } else if (type === 'resource_link') {
       out.values.push(part);
     } else if (blob !== undefined || held?.['blob'] !== undefined) {
@@ -97,18 +98,10 @@ export function contentValues(parts: unknown, asText = false): ContentValues {
   return out;
 }
 
-function parsed(text: string): { value: unknown } | undefined {
-  try {
-    return { value: JSON.parse(text) as unknown };
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * A tool's result as the agent would get it: structured content, else the JSON
  * its text holds, else the text itself. Several text parts are several values,
- * as servers that answer a list one part per item mean them.
+ * as servers that answer a list one part per item mean them, and so are lines.
  */
 export async function callContent(
   connection: McpConnection,
@@ -125,10 +118,7 @@ export async function callContent(
     const { type, text } = (part ?? {}) as { type?: unknown; text?: unknown };
     return type === 'text' && typeof text === 'string' ? [text] : [];
   });
-  const values = parts.map((text): unknown => {
-    const said = parsed(text);
-    return said === undefined ? text : said.value;
-  });
+  const values = parts.flatMap((text) => jsonIn(text) ?? [text]);
   if (values.length <= 1) return values[0] ?? null;
   return values.every((value) => typeof value === 'string') ? parts.join('\n') : values;
 }

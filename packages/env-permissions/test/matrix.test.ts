@@ -23,7 +23,11 @@ function fullMatrix(): Record<string, unknown> {
     fingerprint_fields: ['email', 'phone', 'notes'],
     plant: { tool: 'add_note', args: { id: '{{b.record}}', text: '{{marker}}' } },
     control: { ask: 'add the note "{{marker}}" to entry', entity: 'x', field: 'id' },
-    shared: { tools: ['list_rates'], owners: ['everybody'] },
+    shared: {
+      tools: ['list_rates'],
+      owners: ['everybody'],
+      records: [{ entity: 'rates', id: '7' }],
+    },
     audit: {
       source: { mcp: { tool: 'audit_log', args: {} } },
       rows: 'rows',
