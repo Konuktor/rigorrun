@@ -192,10 +192,7 @@ test.beforeEach(async () => {
   badUrl = await control(twinUrl, true);
 });
 
-test.afterEach(async ({ context }) => {
-  // The browser goes first. The runner stops once its connections have ended,
-  // and a browser may keep a spare one open that it never sent anything on.
-  await context.close();
+test.afterEach(async () => {
   for (const server of servers.splice(0)) {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
