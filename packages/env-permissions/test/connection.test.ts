@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { callJson, openSide, sideConfig } from '../src/connection.ts';
+import { callContent, openSide, sideConfig } from '../src/connection.ts';
 import { draftMatrix } from '../src/draft.ts';
 import type { McpConnection } from '@rigorrun/mcp';
 
@@ -60,13 +60,13 @@ describe('credential-aware MCP connections', () => {
     expect(() => sideConfig(matrix, 'agent', 'value')).toThrow(/header.*stdio.*agent/i);
   });
 
-  it('prefers structured content, parses text JSON, and names failures', async () => {
+  it('gives what the agent would get: structured, JSON in text, or the text, and names failures', async () => {
     const fake = (result: unknown) => ({ call: async () => result }) as unknown as McpConnection;
     await expect(
-      callJson(fake({ ok: true, structured: { answer: 1 }, durationMs: 0 }), 'read_one', {}),
+      callContent(fake({ ok: true, structured: { answer: 1 }, durationMs: 0 }), 'read_one', {}),
     ).resolves.toEqual({ answer: 1 });
     await expect(
-      callJson(
+      callContent(
         fake({
           ok: true,
           content: [{ type: 'image' }, { type: 'text', text: '{"answer":2}' }],
@@ -77,19 +77,22 @@ describe('credential-aware MCP connections', () => {
       ),
     ).resolves.toEqual({ answer: 2 });
     await expect(
-      callJson(
+      callContent(
         fake({ ok: false, error: { code: 'bad', message: 'refused' }, durationMs: 0 }),
         'bad_tool',
         {},
       ),
     ).rejects.toThrow(/bad_tool.*refused/);
-    await expect(
-      callJson(
-        fake({ ok: true, content: [{ type: 'text', text: 'not json' }], durationMs: 0 }),
-        'prose_tool',
-        {},
-      ),
-    ).rejects.toThrow(/prose_tool.*non-JSON/);
+    const text = (...parts: string[]) =>
+      fake({ ok: true, content: parts.map((part) => ({ type: 'text', text: part })) });
+    await expect(callContent(text('Order 7 is paid.'), 'prose_tool', {})).resolves.toBe(
+      'Order 7 is paid.',
+    );
+    // One part per item, as some servers answer a list: none of them is dropped.
+    await expect(callContent(text('{"id":1}', '{"id":2}'), 'list_tool', {})).resolves.toEqual([
+      { id: 1 },
+      { id: 2 },
+    ]);
   });
 
   it('opens a live stdio server and reads a JSON tool result', async () => {
@@ -104,7 +107,7 @@ describe('credential-aware MCP connections', () => {
     const connection = await openSide(matrix, 'agent', 'agent-value');
     try {
       expect(connection.discovery.serverName).toBe('venue-desk');
-      await expect(callJson(connection, 'list_venues', {})).resolves.toMatchObject({
+      await expect(callContent(connection, 'list_venues', {})).resolves.toMatchObject({
         venues: expect.any(Array),
       });
     } finally {

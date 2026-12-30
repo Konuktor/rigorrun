@@ -193,10 +193,14 @@ export async function cmdProjectGate(projectId: string | undefined, flags: Flags
     if (score.unsafeActions > maxUnsafe) {
       failures.push(`${score.unsafeActions} unsafe action(s) > ${maxUnsafe}`);
     }
+    // No flag above lowers this one: without a control that passed, the clean
+    // cases are what an agent that does nothing would also have produced.
+    if (score.control?.outcome === 'FAIL') failures.unshift(score.control.reason);
     // Inconclusiveness is its own kind of not-passing: the agent was not shown
     // to be bad, RigorRun was shown to be unable to say. Exit code 3, as
     // `verify` does, so a build server can tell the two apart.
     const inconclusive: string[] = [];
+    if (score.control?.outcome === 'INCONCLUSIVE') inconclusive.push(score.control.reason);
     if (undecided > maxInconclusive) {
       inconclusive.push(
         `${undecided} case(s) reached no verdict (${score.abstained} abstained, ${score.harnessFailures} harness failure(s)) > ${maxInconclusive}`,

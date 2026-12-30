@@ -15,7 +15,7 @@ import {
 } from '@rigorrun/environment';
 import type { DiscoveredTool } from '@rigorrun/mcp';
 import { z } from 'zod';
-import { callJson, openSide } from './connection.ts';
+import { callContent, openSide } from './connection.ts';
 import { assertConfirmed, parseMatrix, type MatrixSide, type PermissionMatrix } from './matrix.ts';
 import { PERMISSIONS_PACK_ID } from './rules.ts';
 import { permissionsSchema } from './schema.ts';
@@ -62,7 +62,7 @@ export async function openMatrixSide(
     throw new Error(`The ${side} credential is not set: store it as "${name}" or export ${name}.`);
   const connection = await openSide(matrix, side, value);
   return {
-    call: (tool, args) => callJson(connection, tool, args),
+    call: (tool, args) => callContent(connection, tool, args),
     actions: async () => connection.discovery.tools.map(actionFromDiscovered),
     close: () => connection.close(),
   };

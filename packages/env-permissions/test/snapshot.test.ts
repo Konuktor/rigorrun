@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { snapshot, type ToolCaller } from '../src/snapshot.ts';
+import { canonicalState, snapshot, type ToolCaller } from '../src/snapshot.ts';
 
 describe('snapshot', () => {
   it('reads records reached through another, and gives them their parent owner', async () => {
@@ -35,5 +35,20 @@ describe('snapshot', () => {
       ['b-p1', 'x'],
       ['b-p2', 'y'],
     ]);
+  });
+});
+
+describe('canonicalState', () => {
+  it('keeps two tenants’ records that the server numbers alike apart', () => {
+    // As one row, a change to one tenant's would hide behind the other's.
+    const row = (owner: string, state: string) => ({
+      entity: 'orders',
+      rowId: '1',
+      owner,
+      row: { id: 1, tenant: owner, state },
+    });
+    const table = canonicalState([row('x', 'paid'), row('y', 'open')], []).entities['Row']!;
+    expect(Object.values(table).map((entry) => entry['owner'])).toEqual(['x', 'y']);
+    expect(new Set(Object.values(table).map((entry) => entry['key'])).size).toBe(2);
   });
 });

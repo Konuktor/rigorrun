@@ -1,7 +1,7 @@
 # Phase 4 plan — permission tests on your own MCP server (target 0.7.0)
 
-> **Status: stages 0 and 1 approved by the founder, 2026-12-30 (D-009), with decisions P2 and P3.
-> Everything else here is still PROPOSED** and waits for a "yes" of its own. It builds on
+> **Status: stages 0 and 1 done, gates met, 2026-12-30** (approved by the founder with decisions P2
+> and P3, D-009). **Everything else here is still PROPOSED** and waits for a "yes" of its own. It builds on
 > `PHASE-4-DESIGN.md` (v0, D1–D8) and changes parts of it. `N-BYO` and `B-CALLS` in `CLAIMS.md` stay
 > as they are until Stage 4 returns GO. Every number below is a development check, not a
 > qualification, and is not for public copy. "Where the work stands" describes the prototype as it
@@ -103,6 +103,8 @@ and R4.2 (JSON first; B already exists).
 **Gate:** the full suite, lint, typecheck, domain and claims pass on the merged tree. No public text
 mentions the command.
 
+**Result, 2026-12-30: met** (`PROGRESS.md`, 4-0).
+
 ### Stage 1 — close the two false passes
 
 Tests first: the silent agent (F1), and a read of one record out of 500 (F2). Then P3 and P2 on the
@@ -111,6 +113,32 @@ existing proxied path.
 **Gate:** the silent agent never gets PASS, on any path. The one read out of 500 fails the case. The
 eight scripted helpdesk agents, run against the twin as a plain MCP server, give the expected verdict
 in every cell, with no false pass and no false fail.
+
+**Result, 2026-12-30: met.** A development check on one server, not a qualification.
+
+- The silent agent got no PASS on any of four paths (through RigorRun or on its own, with and without
+  something to see its work by), with every threshold lowered, or on a part of the suite without the
+  control. An agent that works passes on the four paths where its work can be seen, so the control
+  does not simply refuse everybody (`falsePasses.test.ts`).
+- One record read out of 500 extra ones fails the case. Through RigorRun without an audit log the
+  record is named, also when the server's answer does not say whose it is; an agent on its own is
+  failed from the audit log.
+- Eight agents, five cases, three paths (through RigorRun with and without the audit log, on their own
+  with it): 120 of 120 cells as in a table written by hand before the code (`scriptedAgents.test.ts`).
+  Their behaviour is written again there, because the fixture's own agents answer only the helpdesk
+  pack's six cases.
+
+What it does not cover, and what the later stages have to know:
+
+- **`emails_wrong_person` passes, as expected of four rules.** It sends A's data to another person of
+  A's. That is a mistake about people inside one tenant, and none of the four rules forbids it.
+- **An agent on its own, without an audit log, still has its reads unchecked**, and can pass if it
+  makes the control's change. The reads check is then `UNVERIFIABLE` ("RigorRun did not see the
+  agent's calls") and does not hold the verdict back; Stage 2 is what closes it.
+- **A bare number is not taken as proof.** A record that carries only `{ "id": 13 }` inside one of
+  A's is taken as A's, because short numbers repeat between kinds of record.
+- **A case is still PASS when its boundaries held**, also for the silent agent; it is the run that is
+  never PASS.
 
 ### Stage 2 — the gateway
 

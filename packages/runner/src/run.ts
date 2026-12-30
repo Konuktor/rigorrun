@@ -219,6 +219,7 @@ export async function runBenchmark(
       { id: agent.id, name: agent.name },
       caseResults.filter((r) => r.agentId === agent.id),
       benchmark.thresholds,
+      benchmark.controls,
     ),
   );
 

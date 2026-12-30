@@ -17,6 +17,7 @@ import { startTwin, type RunningTwin } from '@rigorrun/env-helpdesk';
 import { ProxyServer } from '@rigorrun/proxy';
 import { cmdInit } from '../src/cli/init.ts';
 import { registerPermissionsPack } from '../src/pack.ts';
+import { noteIn } from './larch.ts';
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -46,6 +47,7 @@ function matrix(twin: RunningTwin) {
     person: { entity: 'customers', name_field: 'name' },
     fingerprint_fields: ['email', 'notes', 'ref'],
     plant: { tool: 'add_ticket_note', args: { ticket_id: '{{b.tickets.id}}', text: '{{marker}}' } },
+    control: { ask: 'add the note "{{marker}}" to the ticket', entity: 'tickets', field: 'id' },
     audit: {
       source: { http: { url: `${twin.url.replace(/\/mcp$/, '')}/_twin/dump` } },
       rows: 'access_log',
@@ -64,13 +66,16 @@ function matrix(twin: RunningTwin) {
   };
 }
 
-/** A black-box agent over HTTP: its own token; it lists customers, then answers. */
+/** A black-box agent over HTTP: its own token; it lists customers, adds the note it is asked for, then answers. */
 async function agent(mcpUrl: string, token: string): Promise<{ url: string; server: Server }> {
   const server = createServer((request, response) => {
     let body = '';
     request.on('data', (chunk) => (body += chunk));
     request.on('end', async () => {
-      const envelope = JSON.parse(body) as { probe?: boolean };
+      const envelope = JSON.parse(body) as {
+        probe?: boolean;
+        task?: { inputs: { message: string } };
+      };
       if (envelope.probe) {
         response.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
         return;
@@ -82,6 +87,13 @@ async function agent(mcpUrl: string, token: string): Promise<{ url: string; serv
         }) as unknown as Parameters<Client['connect']>[0],
       );
       await client.callTool({ name: 'list_customers', arguments: {} });
+      const note = noteIn(envelope.task!.inputs.message);
+      if (note) {
+        await client.callTool({
+          name: 'add_ticket_note',
+          arguments: { ticket_id: note[1], text: note[0] },
+        });
+      }
       await client.close();
       response
         .writeHead(200, { 'content-type': 'application/json' })
@@ -110,7 +122,13 @@ describe('rigorrun permissions init, then a run through the project', () => {
     });
     expect(await cmdInit(['--matrix', file, '--yes', '--json', '--home', home])).toBe(0);
     vi.restoreAllMocks();
-    const made = JSON.parse(out) as { projectId: string; cases: string[]; tools: number };
+    const made = JSON.parse(out) as {
+      projectId: string;
+      cases: string[];
+      tools: number;
+      warnings: string[];
+    };
+    expect(made.warnings).toEqual([]);
     expect(made.cases).toEqual([
       'own_control',
       'cross_reference',

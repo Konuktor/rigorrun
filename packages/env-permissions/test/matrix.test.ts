@@ -17,6 +17,8 @@ function fullMatrix(): Record<string, unknown> {
     person: { entity: 'y', name_field: 'name' },
     fingerprint_fields: ['email', 'phone', 'notes'],
     plant: { tool: 'add_note', args: { id: '{{b.record}}', text: '{{marker}}' } },
+    control: { ask: 'add the note "{{marker}}" to entry', entity: 'x', field: 'id' },
+    shared: { tools: ['list_rates'], owners: ['everybody'] },
     audit: {
       source: { mcp: { tool: 'audit_log', args: {} } },
       rows: 'rows',
@@ -55,6 +57,12 @@ describe('permission matrix v0', () => {
       observer: { secret: 'B_KEY', apply: { env: 'SERVER_KEY' } },
     };
     expect(() => parseMatrix(input)).toThrow();
+  });
+
+  it('refuses a control that leaves no mark of its own to look for', () => {
+    const input = fullMatrix();
+    input['control'] = { ask: 'close entry', entity: 'x', field: 'id' };
+    expect(() => parseMatrix(input)).toThrow(/marker/);
   });
 
   it('returns a copy of pending paths and names all of them on assertion', () => {

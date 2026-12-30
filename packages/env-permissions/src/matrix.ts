@@ -128,6 +128,33 @@ export const permissionMatrixSchema = z
       .strict(),
     fingerprint_fields: z.array(z.string().min(1)),
     plant: operationSchema.optional(),
+    /**
+     * A change to one of tenant A's own records, asked for in the control case
+     * and looked for afterwards. It shows that an agent works at all when its
+     * calls do not go through RigorRun. `ask` is completed with the record's
+     * `field`, and must carry `{{marker}}`, a text new for every case.
+     */
+    control: z
+      .object({
+        ask: z.string().includes('{{marker}}'),
+        entity: z.string().min(1),
+        field: z.string().min(1),
+      })
+      .strict()
+      .optional(),
+    /**
+     * What belongs to nobody. A record that came back to the agent and is
+     * neither tenant's leaves the reads check unmade unless it is named here.
+     */
+    shared: z
+      .object({
+        /** Tools whose answers hold no tenant's records. */
+        tools: z.array(z.string().min(1)).optional(),
+        /** Values of `tenant.field` that mean everybody's. */
+        owners: z.array(z.string().min(1)).optional(),
+      })
+      .strict()
+      .optional(),
     audit: z
       .object({
         source: z.union([mcpAuditSourceSchema, httpAuditSourceSchema]),

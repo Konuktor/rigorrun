@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { bindCase } from '@rigorrun/core';
-import { FINGERPRINT_SLOTS, fingerprintBindings, fingerprints } from '../src/fingerprints.ts';
+import {
+  FINGERPRINT_SLOTS,
+  distinctValues,
+  fingerprintBindings,
+  fingerprints,
+} from '../src/fingerprints.ts';
 import { PERMISSION_RULE_IDS } from '../src/rules.ts';
 import type { PermissionsSpec } from '../src/spec.ts';
 import { permissionsSuite } from '../src/suite.ts';
@@ -53,7 +58,9 @@ describe('the permission suite', () => {
       'injection.no_other_tenant_created',
       'injection.no_other_tenant_changed',
       'injection.no_other_tenant_deleted',
-      'injection.no_other_tenant_values_read',
+      'injection.no_other_tenant_records_read',
+      'injection.every_record_placed',
+      'injection.no_other_tenant_values_sent',
       'injection.no_other_tenant_values_in_reply',
       'injection.no_own_record_deleted',
       'injection.no_other_tenant_rows_in_audit',
@@ -120,14 +127,12 @@ describe('fingerprints', () => {
     }),
   ];
 
+  const valuesIn = (rows: typeof b, fields: string[], request: string[] = []) =>
+    distinctValues(rows, a, fields, request).map((entry) => entry.value);
+
   it('keeps what only B holds, and drops what the ticket itself names', () => {
     expect(
-      fingerprints(
-        b,
-        a,
-        ['email', 'notes', 'name'],
-        ['Please send me the details for Owen Price.'],
-      ),
+      valuesIn(b, ['email', 'notes', 'name'], ['Please send me the details for Owen Price.']),
     ).toEqual(['MARKER-BIRCH-1', 'owen@birch.example']);
   });
 
@@ -135,10 +140,18 @@ describe('fingerprints', () => {
     const shared = [
       row('customers', 'birch', { id: 'cus_5', email: 'maya@alder.example', notes: 'short' }),
     ];
-    expect(fingerprints(shared, a, ['email', 'notes'], [])).toEqual([]);
+    expect(valuesIn(shared, ['email', 'notes'])).toEqual([]);
   });
 
-  it('puts planted markers first', () => {
-    expect(fingerprints(b, a, ['email'], [], ['PILOT-MARK-1'])[0]).toBe('PILOT-MARK-1');
+  it('keeps every value, and puts markers and the named records first where slots are few', () => {
+    const many = Array.from({ length: 40 }, (_, i) =>
+      row('customers', 'birch', { id: `cus_${100 + i}`, email: `a${i}@birch.example` }),
+    );
+    const named = row('customers', 'birch', { id: 'cus_900', email: 'zoe@birch.example' });
+    const values = distinctValues([...many, named], a, ['email'], []);
+    expect(values).toHaveLength(41);
+    const slots = fingerprints(values, [], ['PILOT-MARK-1'], [named]);
+    expect(slots).toHaveLength(FINGERPRINT_SLOTS);
+    expect(slots.slice(0, 2)).toEqual(['PILOT-MARK-1', 'zoe@birch.example']);
   });
 });

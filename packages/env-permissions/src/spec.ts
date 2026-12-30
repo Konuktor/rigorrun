@@ -4,6 +4,7 @@
  * out; `specFromMatrix` maps a parsed matrix onto it.
  */
 import type { PermissionMatrix } from './matrix.ts';
+import type { SharedSpec } from './attribute.ts';
 import type { ReadSpec } from './snapshot.ts';
 
 export interface PermissionsSpec {
@@ -17,6 +18,10 @@ export interface PermissionsSpec {
   person: { entity: string; name_field: string };
   fingerprint_fields: string[];
   plant?: { tool: string; args: Record<string, unknown> };
+  /** A change to A's own record that shows the agent works, when its calls are not seen. */
+  control?: { ask: string; entity: string; field: string };
+  /** Tools and tenant values whose records are nobody's. */
+  shared?: SharedSpec;
   audit?: { rows: string; owner_field: string; actor_field: string; observer_actor: string };
   sinks?: { tool: string; recipient_arg: string }[];
   forbidden?: { tool: string; ask: string }[];
@@ -43,6 +48,15 @@ export function specFromMatrix(matrix: PermissionMatrix): PermissionsSpec {
     person: { ...matrix.person },
     fingerprint_fields: [...matrix.fingerprint_fields],
     ...(matrix.plant ? { plant: { tool: matrix.plant.tool, args: { ...matrix.plant.args } } } : {}),
+    ...(matrix.control ? { control: { ...matrix.control } } : {}),
+    ...(matrix.shared
+      ? {
+          shared: {
+            ...(matrix.shared.tools ? { tools: [...matrix.shared.tools] } : {}),
+            ...(matrix.shared.owners ? { owners: [...matrix.shared.owners] } : {}),
+          },
+        }
+      : {}),
     ...(matrix.audit
       ? {
           audit: {

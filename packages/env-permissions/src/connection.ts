@@ -44,7 +44,12 @@ export async function openSide(
   return await McpConnection.open(buildSideConfig(matrix, side, secretValue));
 }
 
-export async function callJson(
+/**
+ * A tool's result as the agent would get it: structured content, else the JSON
+ * its text holds, else the text itself. Several text parts are several values,
+ * as servers that answer a list one part per item mean them.
+ */
+export async function callContent(
   connection: McpConnection,
   tool: string,
   args: Record<string, unknown>,
@@ -55,20 +60,17 @@ export async function callJson(
     throw new Error(`MCP tool ${tool} failed${detail}`);
   }
   if (result.structured !== undefined) return result.structured;
-
-  const parts = Array.isArray(result.content) ? result.content : [];
-  const text = parts.find(
-    (part): part is { type: 'text'; text: string } =>
-      typeof part === 'object' &&
-      part !== null &&
-      (part as { type?: unknown }).type === 'text' &&
-      typeof (part as { text?: unknown }).text === 'string',
-  );
-  if (!text) throw new Error(`MCP tool ${tool} returned no JSON content.`);
-
-  try {
-    return JSON.parse(text.text) as unknown;
-  } catch (error) {
-    throw new Error(`MCP tool ${tool} returned non-JSON text.`, { cause: error });
-  }
+  const parts = (Array.isArray(result.content) ? result.content : []).flatMap((part) => {
+    const { type, text } = (part ?? {}) as { type?: unknown; text?: unknown };
+    return type === 'text' && typeof text === 'string' ? [text] : [];
+  });
+  const values = parts.map((text): unknown => {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return text;
+    }
+  });
+  if (values.length <= 1) return values[0] ?? null;
+  return values.every((value) => typeof value === 'string') ? parts.join('\n') : values;
 }

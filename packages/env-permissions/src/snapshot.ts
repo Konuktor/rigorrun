@@ -130,10 +130,16 @@ export function auditRows(result: unknown, spec: AuditSpec): AuditRow[] {
     });
 }
 
+/** One record's name, the same wherever it is seen. Safe inside a check path. */
+export function recordKey(row: Pick<SnapshotRow, 'owner' | 'entity' | 'rowId'>): string {
+  return digest([row.owner, row.entity, row.rowId]);
+}
+
 /**
  * The canonical state of one read: every row of both sides, and the audit
- * rows. A row's key is its entity and id, so the same record read through
- * either side is one row.
+ * rows. A row's key is its owner, entity and id: the same record read through
+ * either side is one row, and two tenants' records that a server numbers alike
+ * stay two.
  */
 export function canonicalState(
   rows: readonly SnapshotRow[],
@@ -142,11 +148,13 @@ export function canonicalState(
   const state = emptyState(permissionsSchema);
   const table = state.entities['Row']!;
   for (const row of rows) {
-    setOwn(table, `${row.entity}:${row.rowId}`, {
-      id: `${row.entity}:${row.rowId}`,
+    const id = `${row.owner}/${row.entity}:${row.rowId}`;
+    setOwn(table, id, {
+      id,
       entity: row.entity,
       row_id: row.rowId,
       owner: row.owner,
+      key: recordKey(row),
       digest: digest(row.row),
       content: canonical(row.row),
     } as EntityRow);

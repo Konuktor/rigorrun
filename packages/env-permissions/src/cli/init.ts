@@ -132,10 +132,24 @@ export async function cmdInit(argv: string[]): Promise<number> {
     `rigorrun agent add --project ${projectId} --name my-agent --black-box <url> --claim-path message${home}`,
     `rigorrun run --project ${projectId} --report report.html${home}`,
   ];
+  const warnings = [
+    ...(spec.control
+      ? []
+      : [
+          'This matrix names no change to look for ("control"), so an agent that reaches the server ' +
+            'on its own can fail but never pass: nothing would show that it works.',
+        ]),
+    ...(spec.audit
+      ? []
+      : [
+          `This matrix names no audit log ("audit"), so whether an agent that reaches the server on ` +
+            `its own reads ${spec.tenant.b}'s records is not checked.`,
+        ]),
+  ];
   if (values.json) {
     say(
       JSON.stringify(
-        { projectId, name, confirmedRuleIds, cases: caseIds, tools: tools.length, next },
+        { projectId, name, confirmedRuleIds, cases: caseIds, tools: tools.length, warnings, next },
         null,
         2,
       ),
@@ -147,6 +161,7 @@ export async function cmdInit(argv: string[]): Promise<number> {
   say(
     `  suite    ${caseIds.length} requests · ${confirmedRuleIds.length} of ${rules.length} rules confirmed · ${tools.length} tools offered to a proxied agent`,
   );
+  for (const warning of warnings) say(`  note     ${warning}`);
   say();
   say('Next');
   for (const command of next) say(`  ${command}`);

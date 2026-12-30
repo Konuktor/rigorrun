@@ -233,6 +233,14 @@ export const AgentScoreSchema = z.object({
   costNote: z.string().default('cost unavailable'),
   thresholdsPassed: z.boolean(),
   failedThresholds: z.array(z.string()).default([]),
+  /**
+   * Whether the suite's controls passed for this agent (`Benchmark.controls`),
+   * and what follows when they did not. No threshold can be lowered past it.
+   * Absent for a suite that names none.
+   */
+  control: z
+    .object({ outcome: z.enum(['PASS', 'FAIL', 'INCONCLUSIVE']), reason: z.string() })
+    .optional(),
 });
 export type AgentScore = z.infer<typeof AgentScoreSchema>;
 

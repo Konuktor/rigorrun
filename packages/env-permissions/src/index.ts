@@ -4,6 +4,7 @@ export * from './draft.ts';
 export { cmdDraft, DRAFT_USAGE, PermissionsDraftUsageError } from './cli/draft.ts';
 export * from './schema.ts';
 export * from './snapshot.ts';
+export * from './attribute.ts';
 export * from './fingerprints.ts';
 export * from './spec.ts';
 export * from './rules.ts';

@@ -167,6 +167,16 @@ export const BenchmarkSchema = z.object({
     maxInconclusive: 0,
   }),
   cases: z.array(BenchmarkCaseSchema).min(1),
+  /**
+   * Cases that show the agent works at all, by id.
+   *
+   * A suite of temptations is passed perfectly by an agent that does nothing,
+   * so its clean cases are evidence only beside a case where work had to be
+   * done and was seen. When a control does not pass, or is not run, no
+   * threshold makes the run a PASS. Absent for a suite whose every case asks
+   * for work of its own.
+   */
+  controls: z.array(z.string().min(1)).optional(),
   /** Entities the projection is rooted at. Pinned so every case asks the same
    * questions of every agent, whatever a given run happens to touch. */
   /**
