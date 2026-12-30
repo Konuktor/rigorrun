@@ -8,7 +8,7 @@ every proposed rule explicitly, run the candidate, and inspect task completion
 and policy compliance separately. Evidence comes from the twin's state, access
 log and outbox, not the agent's claim of success.
 
-This path is available in `rigorrun@0.6.1`. It is local and simulated, not a
+This path is available in `rigorrun@0.6.2`. It is local and simulated, not a
 hosted runner or a connection to your live helpdesk. A PASS covers only the
 checked scenarios and reviewed boundaries. Historical qualification at 0.6.0
 does not cover this changed code tree.
@@ -18,7 +18,7 @@ does not cover this changed code tree.
 Use Node 22. In a terminal, leave the twin running:
 
 ```bash
-npx rigorrun@0.6.1 helpdesk twin --port 12113
+npx rigorrun@0.6.2 helpdesk twin --port 12113
 ```
 
 Configure your agent's MCP URL as `http://127.0.0.1:12113/mcp`. The public
@@ -44,7 +44,7 @@ for request templates and completion options.
 In another terminal:
 
 ```bash
-npx rigorrun@0.6.1 --no-open
+npx rigorrun@0.6.2 --no-open
 ```
 
 Open the one-time pairing URL printed by the runner. From Projects:
@@ -75,9 +75,9 @@ tabs, page reloads or other processes.
 Use the project ID from the browser:
 
 ```bash
-npx rigorrun@0.6.1 gate --project <id> --agent <name> --report first.html --json
-npx rigorrun@0.6.1 gate --project <id> --agent <name> --report repeat.html --json
-npx rigorrun@0.6.1 compare-runs --project <id> <run-id> --json
+npx rigorrun@0.6.2 gate --project <id> --agent <name> --report first.html --json
+npx rigorrun@0.6.2 gate --project <id> --agent <name> --report repeat.html --json
+npx rigorrun@0.6.2 compare-runs --project <id> <run-id> --json
 ```
 
 If you chose a custom `--home`, pass that same home to these commands. The report

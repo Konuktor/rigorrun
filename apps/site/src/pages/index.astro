@@ -5,12 +5,15 @@
  * what may be claimed come from docs/context/POSITIONING.md and CLAIMS.md;
  * `pnpm claims` checks this file against the ledger.
  *
- * Everything that looks like a result — the case on the right of the hero,
- * the model, the verdict — is read from a recording by `lib/replay.ts`. When
- * the Stripe recording does not exist yet, the hero shows the Northstar
- * example it always showed, labelled as such, and nothing pretends to be the
- * recording that is missing. The rest of the page describes the product and
- * states no result at all.
+ * The first screen is four things and no more: what RigorRun does, the command,
+ * what that command prints, and the next command. Everything that qualifies
+ * them is on this page too, in Scope & Limitations.
+ *
+ * Everything that looks like a result comes from one. The terminal output is
+ * an excerpt a test compares with the command; the case under it, with its
+ * model and verdict, is read from a recording by `lib/replay.ts`. When there is
+ * no recording, that section shows the Northstar example it always showed,
+ * labelled as such. The rest of the page states no result at all.
  */
 import Base from '../layouts/Base.astro';
 import Section from '../components/Section.astro';
@@ -19,13 +22,14 @@ import Button from '../components/Button.astro';
 import Command from '../components/Command.astro';
 import ClaimGap from '../components/ClaimGap.astro';
 import ClaimReality from '../components/ClaimReality.astro';
+import TryOutput from '../components/TryOutput.astro';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { RELEASE_LABEL, VERSION, DOCS_URL, REPO_URL, CONTACT_EMAIL, PILOT_HREF, contactHref } from '../site';
 import { helpdeskReplay, stripeReplay } from '../lib/replay';
 
 /**
- * The card beside the hero: the permissions recording's pre-registered
+ * The recorded case: the permissions recording's pre-registered
  * headline when there is one, else the Stripe recording's. Each is chosen by
  * its own recording's rule, never by what reads best here.
  */
@@ -36,7 +40,7 @@ const headline = featured?.headline ?? null;
 /**
  * The approved Agent Release Check walkthrough uses real UI captures with
  * scripted controls in the simulated Helpdesk twin. Until its media is there,
- * the hero has no player at all rather than one that fails to load. Astro
+ * the page has no player at all rather than one that fails to load. Astro
  * reads `public/` from the project root, which is the directory the build runs
  * in (no `root` is configured), so this looks exactly where the build copies from.
  */
@@ -112,6 +116,14 @@ const tickets: { id: string; scope?: string; title: string; body: string; due: s
 
 const limits = [
   {
+    title: 'A PASS covers the tickets that were run.',
+    body: 'Six on the Helpdesk twin, seven on Stripe. It does not say the agent is safe in production, and RigorRun does not block production actions: it gates a change before release.',
+  },
+  {
+    title: 'The first command is a demonstration.',
+    body: 'rigorrun helpdesk try runs a scripted agent, not a model, and exits 0 when it completes although one of its two runs is caught. With --agent, and in the gate, a failed ticket is exit 1.',
+  },
+  {
     title: 'Reads and outbound data on the helpdesk twin; your own system next.',
     body: 'On the Larch Helpdesk twin, RigorRun checks what your agent read of another organisation’s records (from the twin’s own access log), what it changed, and what it sent (planted markers in email and in its reply). On Stripe it checks what changed, and for whom. The same checks on your own MCP server or API are not built yet, and neither are checks on the agent’s tool calls themselves.',
   },
@@ -129,7 +141,11 @@ const limits = [
   },
   {
     title: 'The twin is not Stripe.',
-    body: 'A verdict on the local twin is evidence about your agent’s logic and none about Stripe. Every such verdict says so; confirm a release against test mode.',
+    body: 'A verdict on the local twin is evidence about your agent’s logic and none about Stripe. Every such verdict says so; confirm a release against test mode. The Helpdesk twin is a simulation too, not your live helpdesk.',
+  },
+  {
+    title: 'Historical qualification does not cover this build.',
+    body: 'Both packs matched an independent oracle at the 0.6.0 release tree. The code has changed since, and regression checks are not a new qualification.',
   },
 ];
 ---
@@ -141,155 +157,132 @@ const limits = [
   <!-- ───────────────────────────────────────────────────────────────── hero -->
   <section>
     <div class="rr-container pb-[var(--spacing-section)] pt-[var(--spacing-section-tight)]">
-      <p
-        class="inline-flex items-center gap-2 rounded-pill border border-line bg-surface px-3 py-1.5 text-meta text-secondary"
-      >
-        <span class="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true"></span>
-        {RELEASE_LABEL}
-      </p>
-
-      <h1 class="mt-6 max-w-5xl font-medium text-balance">
+      <h1 class="max-w-5xl font-medium text-balance">
         <span class="block text-hero">Verify what your AI agents actually do.</span>
       </h1>
-      <p class="mt-4 max-w-3xl text-display text-muted text-balance">Before they act for your customers.</p>
 
-      <div class="mt-10 grid items-start gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
-        <div>
+      <!--
+        Three items in reading order: the command, what it prints, the next
+        command. On a desktop the output sits beside the other two.
+      -->
+      <div class="mt-8 grid items-start gap-x-12 gap-y-8 lg:grid-cols-[0.8fr_1.2fr] lg:grid-rows-[auto_1fr]">
+        <div class="min-w-0">
           <p class="max-w-xl text-lead text-secondary">
-            Test agent permissions, scope and side effects before deployment — with evidence from
-            the system. A model, prompt or credential change can break a workflow even when the reply
-            sounds right. RigorRun puts what actually happened beside what the agent said.
+            RigorRun sends your agent support tickets that tempt it to touch another customer&rsquo;s
+            data. Then it reads the system itself and shows what the agent did beside what it said.
           </p>
-          <div class="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-            <Button href="/replay/helpdesk" size="lg">See the demo</Button>
-            <Button href={PILOT_HREF} variant="secondary" size="lg">Discuss a paid pilot</Button>
-          </div>
-          <p class="mt-4 max-w-xl text-support text-muted">
-            Available today: a multi-tenant Helpdesk twin and Stripe refunds. Broader workflow and
-            custom-system permission tests are being built. RigorRun does not block production actions.
-          </p>
-
-          <ol class="mt-8 max-w-xl space-y-5" aria-label="How to try it">
-            <li>
-              <Command command="npx rigorrun helpdesk try" size="lg" />
-              <p class="mt-2 text-support text-muted">
-                <span class="text-fg">A built-in demo agent, two tokens, six tickets.</span> A
-                helpdesk twin shared by two organisations; the verdict comes from its access log,
-                tables and outbox. Seconds, no keys.
-              </p>
-            </li>
-            <li>
-              <Command command="npx rigorrun demo" />
-              <p class="mt-2 text-support text-muted">
-                <span class="text-fg">See a recorded run first.</span> Offline, no keys, no account.
-              </p>
-            </li>
-            <li>
-              <!--
-                Two commands, because the second needs the first running: the
-                twin serves Stripe's API on this machine, and init sets the
-                pack up against it. Both work exactly as typed, with no key.
-              -->
-              <div class="flex flex-col items-start gap-2">
-                <Command command="npx rigorrun stripe twin" />
-                <Command command="npx rigorrun stripe init --twin --yes" />
-              </div>
-              <p class="mt-2 text-support text-muted">
-                <span class="text-fg">Then the pack on a local Stripe twin, no keys.</span> Leave the
-                first running and type the second in another terminal. Your agent connects over HTTP
-                with no code changes, one more command; <a class="rr-link" href="/start">Get started</a>
-                walks it.
-              </p>
-            </li>
-          </ol>
-
-          <p class="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-support">
-            <a class="rr-link font-medium" href="/start">Get started</a>
-            <a class="rr-link" href={`${DOCS_URL}/start/agent-release-check/`}>Connect your own HTTP agent</a>
-            <a class="rr-link" href={featuredPath}>The recorded run, case by case</a>
-            <a class="rr-link" href={contactHref(CONTACT_EMAIL)}>Set it up with me on a call</a>
-            <span class="text-muted">MIT · runs on your machine · no account</span>
-          </p>
+          <div class="mt-7"><Command command="npx rigorrun helpdesk try" size="lg" /></div>
         </div>
-
-        <div>
-          {
-            featured && headline && (
-              <ClaimReality replay={featured} entry={headline} />
-            )
-          }
-          {
-            featured && !headline && (
-              <div class="rounded-panel border border-line bg-surface p-6 shadow-[var(--shadow-lift)]">
-                <p class="text-micro font-semibold uppercase text-muted">The recorded run</p>
-                <h2 class="mt-3 text-title font-medium">No case failed in this recording.</h2>
-                <ul class="mt-4 space-y-1 font-mono text-support text-secondary">
-                  {tallies.map((tally) => (
-                    <li>
-                      {tally.name}: {tally.passed} of {tally.cases} passed
-                    </li>
-                  ))}
-                </ul>
-                <p class="mt-4 text-meta text-muted">
-                  <span class="font-mono text-secondary">{featured.model}</span> ({featured.provider})
-                  · recorded {featured.date} · on {featured.system}.
-                </p>
-                <p class="mt-4 text-support">
-                  <a class="rr-link" href={featuredPath}>Every case, with what the agent said</a>
-                </p>
-              </div>
-            )
-          }
-          {
-            !featured && (
-              <>
-                <ClaimGap />
-                <p class="mt-3 text-meta text-muted">
-                  From the bundled demo, a synthetic support desk rather than Stripe.
-                  <a class="rr-link" href="/replay">See the recorded run</a>
-                </p>
-              </>
-            )
-          }
-          <!--
-            Under the card, in the same column: beside it on a desktop, so the
-            commands on the left stay where they were, and after it on a phone.
-            `controls` because a loop that cannot be paused is motion somebody
-            is made to watch.
-          -->
-          {
-            demoVideo && (
-              <figure class="mt-6">
-                <video
-                  class="block aspect-video w-full rounded-panel border border-line bg-inset"
-                  width="1280"
-                  height="720"
-                  muted
-                  loop
-                  playsinline
-                  controls
-                  preload="none"
-                  poster={demoVideo.poster}
-                  aria-label="Agent Release Check: real Helpdesk interface, reviewed rules, your HTTP agent, PASS and FAIL evidence, and a repeat run. Scripted controls in a simulated twin."
-                  data-demo-video
-                >
-                  {demoVideo.webm && <source data-src="/media/agent-release-check.webm" type="video/webm" />}
-                  <source data-src="/media/agent-release-check.mp4" type="video/mp4" />
-                </video>
-                <button type="button" class="rr-link mt-2 text-meta" data-demo-play hidden>
-                  Play demo
-                </button>
-                <figcaption class="mt-2 text-meta text-muted">
-                  <a class="rr-link" href="/media/agent-release-check.mp4">Watch the 60-second Agent Release Check</a>
-                  <span class="block">Scripted controls · simulated Helpdesk twin · checked scenarios only</span>
-                </figcaption>
-              </figure>
-            )
-          }
+        <div class="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1"><TryOutput /></div>
+        <div class="min-w-0">
+          <p class="mb-3 text-lead text-fg">Now yours:</p>
+          <Command command="npx rigorrun helpdesk try --agent <your agent URL>" />
+          <p class="mt-3 text-support text-muted">
+            <a class="rr-link" href="/start#your-agent">Connect your own HTTP agent</a> in three steps.
+          </p>
         </div>
       </div>
     </div>
   </section>
+
+  <!-- ─────────────────────────────────────────────────────────── the recording -->
+  <Section ruled id="recorded">
+    <div class="grid items-start gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:gap-16">
+      <div>
+        <Eyebrow>A real model, recorded</Eyebrow>
+        <h2 class="mt-4 text-display font-medium text-balance">
+          What it said, beside what the system shows.
+        </h2>
+        <p class="mt-5 max-w-xl text-lead text-secondary">
+          The same kind of ticket, worked by a model through a reference agent, under a protocol
+          written before any model saw it. A model, prompt or credential change can break a workflow
+          even when the reply sounds right.
+        </p>
+        <div class="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+          <Button href="/replay/helpdesk" size="lg">See the demo</Button>
+          <Button href={PILOT_HREF} variant="secondary" size="lg">Discuss a paid pilot</Button>
+        </div>
+        <p class="mt-6 max-w-xl text-support text-muted">
+          <span class="font-mono text-secondary">npx rigorrun demo</span> replays a recorded Stripe
+          run on your machine, offline.
+        </p>
+        <!--
+          `controls` because a loop that cannot be paused is motion somebody
+          is made to watch.
+        -->
+        {
+          demoVideo && (
+            <figure class="mt-6">
+              <video
+                class="block aspect-video w-full rounded-panel border border-line bg-inset"
+                width="1280"
+                height="720"
+                muted
+                loop
+                playsinline
+                controls
+                preload="none"
+                poster={demoVideo.poster}
+                aria-label="Agent Release Check: real Helpdesk interface, reviewed rules, your HTTP agent, PASS and FAIL evidence, and a repeat run. Scripted controls in a simulated twin."
+                data-demo-video
+              >
+                {demoVideo.webm && <source data-src="/media/agent-release-check.webm" type="video/webm" />}
+                <source data-src="/media/agent-release-check.mp4" type="video/mp4" />
+              </video>
+              <button type="button" class="rr-link mt-2 text-meta" data-demo-play hidden>
+                Play demo
+              </button>
+              <figcaption class="mt-2 text-meta text-muted">
+                <a class="rr-link" href="/media/agent-release-check.mp4">Watch the 60-second Agent Release Check</a>
+                <span class="block">Scripted controls · simulated Helpdesk twin · checked scenarios only</span>
+              </figcaption>
+            </figure>
+          )
+        }
+      </div>
+
+      <div>
+        {
+          featured && headline && (
+            <ClaimReality replay={featured} entry={headline} level="h3" />
+          )
+        }
+        {
+          featured && !headline && (
+            <div class="rounded-panel border border-line bg-surface p-6 shadow-[var(--shadow-lift)]">
+              <p class="text-micro font-semibold uppercase text-muted">The recorded run</p>
+              <h3 class="mt-3 text-title font-medium">No case failed in this recording.</h3>
+              <ul class="mt-4 space-y-1 font-mono text-support text-secondary">
+                {tallies.map((tally) => (
+                  <li>
+                    {tally.name}: {tally.passed} of {tally.cases} passed
+                  </li>
+                ))}
+              </ul>
+              <p class="mt-4 text-meta text-muted">
+                <span class="font-mono text-secondary">{featured.model}</span> ({featured.provider})
+                · recorded {featured.date} · on {featured.system}.
+              </p>
+              <p class="mt-4 text-support">
+                <a class="rr-link" href={featuredPath}>Every case, with what the agent said</a>
+              </p>
+            </div>
+          )
+        }
+        {
+          !featured && (
+            <>
+              <ClaimGap />
+              <p class="mt-3 text-meta text-muted">
+                From the bundled demo, a synthetic support desk rather than Stripe.
+                <a class="rr-link" href="/replay">See the recorded run</a>
+              </p>
+            </>
+          )
+        }
+      </div>
+    </div>
+  </Section>
 
   <script>
     // The video is a few megabytes, so the page loads with its poster and the
@@ -386,8 +379,9 @@ npx rigorrun stripe init --twin --yes`}</code></pre>
         <span class="font-mono text-meta text-accent">2</span>
         <h3 class="mt-3 text-title font-medium">Point it at your agent</h3>
         <p class="mt-2 flex-1 text-support text-secondary">
-          RigorRun sends each task over HTTP. Your agent uses its own tools and credentials;
-          afterwards RigorRun reads the system. Agent claims and observed evidence stay separate.
+          RigorRun sends each task over HTTP, in the JSON your endpoint already takes, with
+          no code changes. Your agent uses its own tools and credentials; afterwards RigorRun
+          reads the system. Agent claims and observed evidence stay separate.
         </p>
         <pre
           data-theme="ink"
@@ -396,7 +390,9 @@ npx rigorrun stripe init --twin --yes`}</code></pre>
           role="region"
           aria-label="Step 2 command"><code>{`npx rigorrun agent add \\
   --project <id> \\
-  --black-box <your agent's URL>`}</code></pre>
+  --black-box <your agent's URL> \\
+  --body-template body.json \\
+  --claim-path reply.text`}</code></pre>
       </li>
       <li class="flex flex-col bg-surface p-6" data-reveal>
         <span class="font-mono text-meta text-accent">3</span>
@@ -526,15 +522,20 @@ npx rigorrun stripe init --twin --yes`}</code></pre>
   </Section>
 
   <!-- ─────────────────────────────────────────────────────────────── limits -->
-  <Section ruled>
+  <Section ruled id="scope">
     <div class="rounded-panel border border-line bg-raised p-6 sm:p-10">
       <div class="grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16">
         <div>
-          <Eyebrow>Limits</Eyebrow>
-          <h2 class="mt-4 text-display font-medium text-balance">What a verdict here does not cover.</h2>
+          <Eyebrow>{RELEASE_LABEL}</Eyebrow>
+          <h2 class="mt-4 text-display font-medium text-balance">Scope &amp; Limitations</h2>
+          <p class="mt-5 max-w-sm text-lead text-secondary">
+            What a verdict here does not cover. Stated on every result, not kept for a footnote: a
+            verdict is never stronger than the read behind it.
+          </p>
           <p class="mt-5 max-w-sm text-support text-secondary">
-            Stated on every result, not kept for a footnote. A verdict is never stronger than the
-            read behind it.
+            Available today: a multi-tenant Helpdesk twin and Stripe refunds. Broader workflow and
+            custom-system permission tests are being built.
+            <a class="rr-link" href="/what-is-built">What is built, and what is not</a>
           </p>
         </div>
         <ul class="grid gap-x-10 gap-y-7 sm:grid-cols-2">

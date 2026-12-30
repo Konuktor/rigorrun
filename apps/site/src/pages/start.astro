@@ -1,14 +1,17 @@
 ---
 /**
- * Start with the no-key Helpdesk twin, retain the concrete Stripe walkthrough,
- * and distinguish general demonstration tooling from custom permission packs.
+ * One command, what it prints, and the next command; then connecting your own
+ * agent, the Stripe walkthrough, and the experimental custom-system path. What
+ * qualifies all of it is collected in Scope & Limitations rather than put
+ * between a reader and the first command.
  */
 import Base from '../layouts/Base.astro';
 import Section from '../components/Section.astro';
 import Eyebrow from '../components/Eyebrow.astro';
 import Command from '../components/Command.astro';
 import Button from '../components/Button.astro';
-import { DOCS_URL, PILOT_HREF, RELEASE_LABEL, REPO_URL } from '../site';
+import TryOutput from '../components/TryOutput.astro';
+import { DOCS_URL, PILOT_HREF, RELEASE_LABEL, REPO_URL, VERSION } from '../site';
 
 const EXAMPLE_AGENT = `${REPO_URL}/tree/master/examples/stripe-support-agent`;
 const CI_GUIDE = `${REPO_URL}/blob/master/docs/CI.md`;
@@ -21,6 +24,37 @@ interface Step {
   code?: string;
   link?: { href: string; label: string };
 }
+
+/** Your own agent on the Helpdesk twin. The same three steps as the README. */
+const connect: Step[] = [
+  {
+    title: 'Start the twin, and point your agent at it',
+    body: 'Leave it running. Your agent’s helpdesk MCP URL becomes http://127.0.0.1:12113/mcp, with the bearer token tok_alder_support (one organisation) or tok_service (every organisation).',
+    code: 'npx rigorrun helpdesk twin',
+  },
+  {
+    title: 'Write down the request it already takes',
+    body: 'The JSON your endpoint accepts, with {{task.text}} where the ticket goes. {{task.policyBrief}} is the policy the tickets are judged by: add it if your agent takes instructions with the request.',
+    code: `echo '{"message": "{{task.text}}"}' > body.json`,
+  },
+  {
+    title: 'Send it the six tickets',
+    body: '--claim-path says where the reply is in its answer. Exit 1 means a ticket failed, and helpdesk-report.html has every case.',
+    code: `npx rigorrun helpdesk try \\
+  --agent http://127.0.0.1:8080/chat \\
+  --body-template body.json \\
+  --claim-path reply.text`,
+  },
+];
+
+const example = `npx -y rigorrun --version
+npx rigorrun helpdesk twin &
+npx rigorrun helpdesk example-agent --token tok_service &
+sleep 5
+PROJECT=$(npx rigorrun helpdesk init --yes --json | node -p 'JSON.parse(fs.readFileSync(0)).projectId')
+npx rigorrun agent add --project $PROJECT --name example --black-box http://127.0.0.1:12114/ --claim-path message
+npx rigorrun gate --project $PROJECT --report report.html
+pkill -f "rigorrun helpdesk"`;
 
 const steps: Step[] = [
   {
@@ -65,10 +99,37 @@ npx rigorrun stripe init --key-env STRIPE_TEST_KEY --safety staging`,
     title: 'Put the gate in CI',
     body: 'The GitHub Action runs the same gate as a step in your workflow, publishes its summary and uploads the HTML report.',
     code: `- name: RigorRun gate
-  uses: Konuktor/rigorrun@v0.6.1
+  uses: Konuktor/rigorrun@v${VERSION}
   with:
     project: \${{ vars.RIGORRUN_PROJECT }}`,
     link: { href: CI_GUIDE, label: 'The CI guide' },
+  },
+];
+
+const limits = [
+  {
+    title: 'The first command is a demonstration.',
+    body: 'A model-free, scripted pair in a simulated two-organisation helpdesk. It illustrates a permission failure; it is not a general-purpose LLM evaluation or a live helpdesk integration.',
+  },
+  {
+    title: 'Its exit code is not a release gate.',
+    body: 'Without --agent, helpdesk try exits 0 when it completes, even though one of its two runs fails tickets. With --agent, and in rigorrun gate, a failed ticket is exit 1.',
+  },
+  {
+    title: 'A verdict applies to the checked suite.',
+    body: 'A PASS covers the tickets that were run, on the environment RigorRun could observe. It does not say the agent is safe in production.',
+  },
+  {
+    title: 'A twin is a simulation.',
+    body: 'The Helpdesk twin is not your live helpdesk and the local Stripe twin is not Stripe. Every verdict on a twin says so.',
+  },
+  {
+    title: 'Every Stripe verdict is PARTIAL.',
+    body: 'RigorRun reads what each case created, not the whole account, and prints the read scope. Live keys are refused.',
+  },
+  {
+    title: 'Historical qualification does not cover this build.',
+    body: 'Both packs matched an independent oracle at the 0.6.0 release tree. The code has changed since, and regression checks are not a new qualification.',
   },
 ];
 
@@ -97,88 +158,98 @@ const general = [
   description="Start with a no-key Helpdesk twin, then connect your agent to a bundled permission suite. A separate Stripe walkthrough and experimental custom-workflow path show the setup, evidence and limits."
 >
   <Section>
-    <div class="grid gap-12 lg:grid-cols-[1fr_0.85fr] lg:gap-16">
-      <div>
-        <Eyebrow>{RELEASE_LABEL}</Eyebrow>
-        <h1 class="mt-4 text-display font-medium text-balance">
-          From a recorded run to a gate on your own agent.
-        </h1>
-        <p class="mt-6 max-w-xl text-lead text-secondary">
-          Begin with customer-support permissions, not a payment integration. Everything runs on
-          your machine; there is no account. The Stripe walkthrough below is a separate example,
-          not the boundary of the product.
+    <h1 class="text-display font-medium text-balance">Start with the Helpdesk twin</h1>
+    <div class="mt-6 grid items-start gap-x-12 gap-y-8 lg:grid-cols-[0.8fr_1.2fr] lg:grid-rows-[auto_1fr]">
+      <div class="min-w-0">
+        <p class="max-w-xl text-lead text-secondary">
+          One demo agent works six support tickets twice, with two different tokens. RigorRun reads
+          the helpdesk&rsquo;s own records to see which run touched another customer&rsquo;s data.
         </p>
-        <div class="mt-8"><Command command="npx rigorrun demo" size="lg" /></div>
+        <div class="mt-7"><Command command="npx rigorrun helpdesk try" size="lg" /></div>
       </div>
-
-      <aside class="rounded-panel border border-line bg-surface p-6">
-        <h2 class="text-title font-medium">Before you start</h2>
-        <ul class="mt-4 space-y-3 text-support text-secondary">
-          <li><span class="text-fg">Node 20.11 or newer.</span> Nothing else to install.</li>
-          <li>
-            <span class="text-fg">Your agent, reachable over HTTP.</span> It receives each ticket as a
-            JSON envelope and answers with one sentence about what it did.
-          </li>
-          <li>
-            <span class="text-fg">A Stripe test key, when you leave the twin.</span> Two, in fact: one
-            for RigorRun and one your agent already uses.
-          </li>
-          <li>
-            <span class="text-fg">Docker, only for <span class="font-mono">rigorrun verify</span>.</span>
-            Not needed for any of this.
-          </li>
-        </ul>
-        <div class="mt-6 flex flex-wrap gap-3 border-t border-line pt-5">
-          <Button href={STRIPE_DOCS} variant="secondary" external>The Stripe guide</Button>
-          <Button href={DOCS_URL} variant="ghost" external>All docs</Button>
-        </div>
-      </aside>
+      <div class="min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1"><TryOutput /></div>
+      <div class="min-w-0">
+        <p class="mb-3 text-lead text-fg">Now yours:</p>
+        <Command command="npx rigorrun helpdesk try --agent <your agent URL>" />
+      </div>
     </div>
   </Section>
 
-  <Section ruled tight>
+  <Section ruled tight id="your-agent">
     <div class="grid gap-8 lg:grid-cols-[1fr_1fr] lg:gap-16">
       <div>
-        <h2 class="text-title font-medium">Start with the Helpdesk twin</h2>
-        <p class="mt-4 text-support text-secondary">
-          A model-free, scripted pair in a simulated two-organisation helpdesk: compare scoped
-          credentials with a broad service token, and read the twin’s access, refund and outbox
-          evidence. No provider key or external account. This illustrates a permission failure;
-          it is not a general-purpose LLM evaluation or a live helpdesk integration.
+        <h2 class="text-title font-medium">Connect your own HTTP agent</h2>
+        <p class="mt-3 max-w-xl text-support text-secondary">
+          No change to your agent&rsquo;s code. It has to answer over HTTP and reach its helpdesk over
+          MCP. You need Node 20.11 or newer, and nothing else installed.
         </p>
-        <p class="mt-4 text-support text-secondary">
-          The pair command exits successfully when the demonstration completes, even when one
-          control fails cases. Its process exit is not a passing candidate release gate.
-        </p>
-        <div class="mt-6 flex flex-wrap gap-3">
-          <Button href="/replay/helpdesk" variant="secondary">See the recorded Helpdesk run</Button>
-          <Button href={PILOT_HREF} variant="ghost">Scope your workflow</Button>
-        </div>
       </div>
-      <div class="flex flex-col items-start justify-center gap-5">
-        <Command command="npx rigorrun helpdesk try" size="lg" />
-        <p class="max-w-md text-support text-secondary">
-          For your own HTTP agent, open the local runner, select Helpdesk twin,
-          explicitly review the rules, connect the candidate and inspect the run's system evidence.
-          Repeat the saved project, then use the same suite in a CLI release gate.
-          A verdict applies only to the checked suite and observable environment.
-        </p>
-        <Button href={`${DOCS_URL}/start/agent-release-check/`} variant="secondary">
-          Guided Agent Release Check
-        </Button>
+      <div class="flex flex-wrap items-start gap-3 lg:justify-end">
+        <Button href={`${DOCS_URL}/start/helpdesk/`} variant="secondary" external>The helpdesk guide</Button>
+        <Button href={`${DOCS_URL}/start/agent-release-check/`} variant="ghost" external>The same in a browser</Button>
       </div>
+    </div>
+    <ol class="ruled mt-6 rounded-panel border border-line bg-surface">
+      {
+        connect.map((step, index) => (
+          <li class="grid gap-4 p-6 sm:grid-cols-[2rem_1fr] sm:gap-x-4 lg:grid-cols-[2rem_1fr_1.1fr] lg:gap-x-10">
+            <span class="pt-1 font-mono text-support text-accent">{index + 1}</span>
+            <div class="min-w-0">
+              <h3 class="text-section font-semibold">{step.title}</h3>
+              <p class="mt-2 max-w-xl text-support text-secondary [overflow-wrap:anywhere]">{step.body}</p>
+            </div>
+            <div class="min-w-0 sm:col-start-2 lg:col-start-auto">
+              <pre
+                data-theme="ink"
+                class="whitespace-pre-wrap rounded-well border border-line bg-canvas px-4 py-3 font-mono text-meta leading-relaxed text-fg [overflow-wrap:anywhere]"
+                tabindex="0"
+                role="region"
+                aria-label={`Commands for: ${step.title}`}
+              ><code>{step.code}</code></pre>
+            </div>
+          </li>
+        ))
+      }
+    </ol>
+
+    <div class="mt-10 grid gap-6 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16" id="example-agent">
+      <div>
+        <h3 class="text-section font-semibold">No agent at hand?</h3>
+        <p class="mt-2 max-w-xl text-support text-secondary">
+          The package has a small one: scripted, no model, no keys. Paste this to start the twin and
+          the agent, make a project, connect the agent and run the release gate. It fails with exit 1:
+          with the service token, the agent refunds another organisation&rsquo;s order. Leave out
+          <span class="font-mono">--token tok_service</span> and the same code passes with exit 0.
+        </p>
+      </div>
+      <pre
+        data-theme="ink"
+        class="min-w-0 whitespace-pre-wrap rounded-well border border-line bg-canvas px-4 py-3 font-mono text-meta leading-relaxed text-fg [overflow-wrap:anywhere]"
+        tabindex="0"
+        role="region"
+        aria-label="Commands for: the example agent"
+      ><code>{example}</code></pre>
     </div>
   </Section>
 
   <Section ruled tight>
-    <h2 class="mb-6 text-title font-medium">A concrete Stripe workflow</h2>
+    <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h2 class="text-title font-medium">A concrete Stripe workflow</h2>
+        <p class="mt-3 max-w-xl text-support text-secondary">
+          A separate example, not the boundary of the product. Against your Stripe test mode it needs
+          two test keys: one for RigorRun and the one your agent already uses.
+        </p>
+      </div>
+      <Button href={STRIPE_DOCS} variant="secondary" external>The Stripe guide</Button>
+    </div>
     <ol class="ruled rounded-panel border border-line bg-surface">
       {
         steps.map((step, index) => (
           <li class="grid gap-4 p-6 sm:grid-cols-[2rem_1fr] sm:gap-x-4 lg:grid-cols-[2rem_1fr_1.1fr] lg:gap-x-10">
             <span class="pt-1 font-mono text-support text-accent">{index + 1}</span>
             <div class="min-w-0">
-              <h2 class="text-title font-medium">{step.title}</h2>
+              <h3 class="text-title font-medium">{step.title}</h3>
               <p class="mt-2 max-w-xl text-support text-secondary">{step.body}</p>
               {step.link && (
                 <p class="mt-3 text-support">
@@ -221,6 +292,7 @@ const general = [
           an API alone does not qualify it. Discuss feasibility before buying a pilot.
         </p>
         <div class="mt-6"><Command command="npx rigorrun" /></div>
+        <div class="mt-6"><Button href={PILOT_HREF} variant="ghost">Scope your workflow</Button></div>
       </div>
       <ol class="space-y-5">
         {
@@ -232,6 +304,34 @@ const general = [
           ))
         }
       </ol>
+    </div>
+  </Section>
+
+  <Section ruled tight id="scope">
+    <div class="rounded-panel border border-line bg-raised p-6 sm:p-10">
+      <div class="grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16">
+        <div>
+          <Eyebrow>{RELEASE_LABEL}</Eyebrow>
+          <h2 class="mt-4 text-display font-medium text-balance">Scope &amp; Limitations</h2>
+          <p class="mt-5 max-w-sm text-support text-secondary">
+            What the commands on this page do not establish. Everything runs on your machine; there is
+            no account. Docker is needed only for <span class="font-mono">rigorrun verify</span>.
+          </p>
+          <p class="mt-4 text-support">
+            <a class="rr-link" href="/what-is-built">What is built, and what is not</a>
+          </p>
+        </div>
+        <ul class="grid gap-x-10 gap-y-7 sm:grid-cols-2">
+          {
+            limits.map((limit) => (
+              <li>
+                <h3 class="text-section font-semibold">{limit.title}</h3>
+                <p class="mt-2 text-support text-secondary">{limit.body}</p>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
     </div>
   </Section>
 </Base>

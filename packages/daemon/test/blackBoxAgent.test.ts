@@ -15,6 +15,7 @@ import {
   TASK_PROTOCOL,
   assertBlackBoxEndpoint,
   assertBlackBoxUrl,
+  bodyTemplateProblem,
   claimAt,
   createBlackBoxAgent,
   probeBlackBox,
@@ -301,5 +302,44 @@ describe('the probe', () => {
     });
     expect(probe).toMatchObject({ ok: true });
     expect(probe.ok && probe.detail).toMatch(/reachable/);
+  });
+
+  it.each([
+    ['refuses the request', 422, { detail: 'message is required' }],
+    ['answers it with something else', 200, { reply: { text: 'Hello!' } }],
+  ])(
+    'tells an endpoint with its own format how to be connected when it %s',
+    async (_what, status, answer) => {
+      const endpoint = await listen((_req, _body, res) => json(res, status, answer));
+      const probe = await probeBlackBox({ ...base, endpoint });
+      expect(probe.ok).toBe(false);
+      const problem = probe.ok ? '' : probe.problem;
+      expect(problem).toContain(`answered ${status}, not {"ok":true}`);
+      expect(problem).toContain('--body-template <file>');
+      expect(problem).toContain('--claim-path <path>');
+    },
+  );
+
+  it('does not send somebody whose agent is not running to look at its format', async () => {
+    const probe = await probeBlackBox({ ...base, endpoint: 'http://127.0.0.1:9/' });
+    expect(probe.ok ? '' : probe.problem).toMatch(/^Could not reach the endpoint/);
+    expect(probe.ok ? '' : probe.problem).not.toContain('--body-template');
+  });
+});
+
+describe('a body template, checked before any case', () => {
+  it('takes every placeholder a case can fill', () => {
+    expect(
+      bodyTemplateProblem(
+        '{"m": "{{task.text}}", "id": "{{ caseId }}", "ref": "{{inputs.reference}}", "org": "{{principal.tenant}}"}',
+      ),
+    ).toBeUndefined();
+  });
+
+  it.each([
+    ['{"m": {{task.text}}}', /not JSON.*inside strings/],
+    ['{"m": "{{ticket}}"}', /\{\{ticket\}\}, which no case can fill.*\{\{task\.text\}\}/],
+  ])('says what is wrong with %s', (template, problem) => {
+    expect(bodyTemplateProblem(template)).toMatch(problem);
   });
 });

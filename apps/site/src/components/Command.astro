@@ -12,7 +12,7 @@ interface Props {
   label?: string;
 }
 const { command, class: className = '', size = 'md', label } = Astro.props;
-const type = size === 'lg' ? 'text-[1.0625rem]' : 'text-[0.9375rem]';
+const type = size === 'lg' ? 'text-[0.9375rem] sm:text-[1.0625rem]' : 'text-[0.9375rem]';
 ---
 <div
   data-theme="ink"

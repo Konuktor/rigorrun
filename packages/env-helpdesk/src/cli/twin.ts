@@ -60,7 +60,7 @@ export async function cmdTwin(
   return 0;
 }
 
-function wholeNumber(raw: string | undefined, flag: string): number | undefined {
+export function wholeNumber(raw: string | undefined, flag: string): number | undefined {
   if (raw === undefined) return undefined;
   if (!/^[0-9]+$/.test(raw)) {
     throw new HelpdeskUsageError(`${flag} takes a whole number, not "${raw}".`);
@@ -68,11 +68,11 @@ function wholeNumber(raw: string | undefined, flag: string): number | undefined 
   return Number(raw);
 }
 
-function say(line = ''): void {
+export function say(line = ''): void {
   process.stdout.write(`${line}\n`);
 }
 
-function interrupted(): Promise<void> {
+export function interrupted(): Promise<void> {
   return new Promise((resolve) => {
     process.once('SIGINT', resolve);
     process.once('SIGTERM', resolve);

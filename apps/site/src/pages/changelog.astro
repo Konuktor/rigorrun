@@ -6,6 +6,30 @@ import { NPM_URL, REPO_URL } from '../site';
 
 const releases = [
   {
+    version: '0.6.2',
+    date: '30 December 2026',
+    summary: 'Connecting your own HTTP agent is one command, and there is an agent to try it with.',
+    changes: [
+      ['Fixed', 'An endpoint with its own JSON format and no probe was answered with “not {"ok":true}” and nothing else. The message now names the two options that connect it: --body-template <file> for the request it expects, --claim-path <path> for where its reply is.'],
+      ['Fixed', 'An agent that answered the probe with something other than JSON was reported as unreachable. It is now reported as an agent that answered.'],
+      ['Added', 'rigorrun helpdesk try --agent takes --body-template and a dotted --claim-path, so an endpoint is tried in the format it already has. When no ticket reached the agent, the closing lines say why.'],
+      ['Added', 'rigorrun helpdesk example-agent: a small scripted HTTP agent, no model and no keys, for walking from the twin to the release gate without an agent of your own. It is a demonstration, not an evaluation of a model.'],
+      ['Evidence', 'Regression checks only. The qualification of the Stripe and Helpdesk packs was run on the 0.6.0 tree and does not cover this one.'],
+    ],
+  },
+  {
+    version: '0.6.1',
+    date: '10 October 2026',
+    summary: 'Agent Release Check: explicit rule review, visible readiness, and evidence for what passed.',
+    changes: [
+      ['Changed', 'Proposed rules need explicit consent before a suite uses them, and the gate says when a suite is not ready instead of assessing or repairing it silently.'],
+      ['Added', 'A guided path in the browser for checking an HTTP agent on the Helpdesk twin, from the reviewed rules to the report and a repeat run.'],
+      ['Added', 'Reports show the evidence behind a passing case, not only a failing one, with action payloads redacted before they are formatted.'],
+      ['Security', 'MCP SDK 1.32.1 or newer. An OAuth session saved without its issuer is discarded for that server, and you sign in once more; credentials are not sent to an authorization server they were not issued by.'],
+      ['Evidence', 'Regression checks only. The qualification of the 0.6.0 tree does not cover this one.'],
+    ],
+  },
+  {
     version: '0.6.0',
     date: '2 October 2026',
     summary: 'A second pack, built for permissions: a helpdesk shared by two organisations, where RigorRun sees what the agent read, changed and sent of the other one’s data.',
@@ -113,7 +137,7 @@ const releases = [
       <Eyebrow>Changelog</Eyebrow>
       <h1 class="mt-4 text-display font-medium text-balance">Every release, including what was wrong.</h1>
       <p class="mt-7 text-lead text-secondary">
-        Four releases so far, all on <a class="rr-link" href={NPM_URL}>npm</a>. Fixes describe the
+        All on <a class="rr-link" href={NPM_URL}>npm</a>. Fixes describe the
         defect rather than the patch, because "improved reliability" tells you nothing about whether
         you were affected.
       </p>

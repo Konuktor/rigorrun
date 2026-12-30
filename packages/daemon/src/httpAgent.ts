@@ -70,6 +70,16 @@ export interface HttpV2AgentConfig {
   proxy: ProxyServer;
 }
 
+/**
+ * This protocol has no way to describe somebody else's request format; the
+ * black-box one does. An endpoint that fails the probe because it was never
+ * written for RigorRun is told which way in fits it.
+ */
+const OWN_FORMAT_HINT =
+  'If it takes its own JSON format and has no probe, connect it as a black box instead: ' +
+  'rigorrun agent add --project <id> --black-box <url> --body-template <file> (the request it ' +
+  'expects) --claim-path <path> (where its reply is in the answer).';
+
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_RESPONSE_BYTES = 256 * 1024;
 
@@ -100,14 +110,18 @@ export async function probeAgent(
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
-      return { ok: false, problem: `The endpoint answered ${response.status}.` };
+      return {
+        ok: false,
+        problem: `The endpoint answered ${response.status}, not {"ok":true}. ${OWN_FORMAT_HINT}`,
+      };
     }
-    const parsed = ProbeSchema.safeParse(await response.json());
+    // Prose or HTML is an answer too. It used to be reported as an endpoint
+    // that could not be reached, which sent people looking at their network.
+    const parsed = ProbeSchema.safeParse(jsonOrNothing(await response.text()));
     if (!parsed.success) {
       return {
         ok: false,
-        problem:
-          'The endpoint answered, but not with {"ok":true}. Check it handles a probe request.',
+        problem: `The endpoint answered, but not with {"ok":true}. Check it handles a probe request. ${OWN_FORMAT_HINT}`,
       };
     }
     return {
@@ -117,6 +131,14 @@ export async function probeAgent(
     };
   } catch (error) {
     return { ok: false, problem: `Could not reach the endpoint: ${(error as Error).message}` };
+  }
+}
+
+function jsonOrNothing(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
   }
 }
 

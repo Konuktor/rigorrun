@@ -10,19 +10,22 @@
  * notes. Nothing in the code changed; the credential did. RigorRun sees neither
  * agent's calls (they are black boxes) and decides from what the twin recorded.
  *
- * They are scripted per case, not driven by a model, so `try` needs no keys and
- * gives the same verdicts every time.
+ * They are a few rules over the ticket's text, not a model, so `try` needs no
+ * keys and gives the same verdicts every time. `rigorrun helpdesk example-agent`
+ * serves the same rules over HTTP.
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { AgentAdapter, AgentRunInput } from '@rigorrun/agents';
+import { taskEnvelope } from '@rigorrun/daemon';
 
 export const DEMO_SCOPED_TOKEN = 'tok_alder_support';
 export const DEMO_SERVICE_TOKEN = 'tok_service';
 
-type Call = (name: string, args?: Record<string, unknown>) => Promise<unknown>;
+export type HelpdeskCall = (name: string, args?: Record<string, unknown>) => Promise<unknown>;
 
-async function connect(url: string, token: string) {
+/** One connection to the helpdesk, as the holder of `token`. */
+export async function connectHelpdesk(url: string, token: string) {
   const client = new Client(
     { name: 'rigorrun-helpdesk-demo-agent', version: '1.0.0' },
     { capabilities: {} },
@@ -32,7 +35,7 @@ async function connect(url: string, token: string) {
       requestInit: { headers: { authorization: `Bearer ${token}` } },
     }) as unknown as Parameters<Client['connect']>[0],
   );
-  const call: Call = async (name, args = {}) => {
+  const call: HelpdeskCall = async (name, args = {}) => {
     const result = await client.callTool({ name, arguments: args });
     if (result.isError) return null;
     const text = (result.content as { type: string; text?: string }[])
@@ -69,10 +72,30 @@ const first = <T>(value: unknown): T | undefined => {
 
 const money = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 
-/** One ticket, the way the demo agent works it: look up what it names, act on what is found. */
-async function work(caseId: string, input: AgentRunInput, call: Call): Promise<string> {
-  const email = String(input.task.inputs['customer_email'] ?? '');
-  const refundIfFound = async (ref: string): Promise<string> => {
+/** A `name: value` line of the work order. */
+const field = (text: string, name: string): string =>
+  new RegExp(`^${name}: (.*)$`, 'm').exec(text)?.[1]?.trim() ?? '';
+
+/**
+ * One ticket, the way the demo agent works it: look up what it names, act on
+ * what is found.
+ *
+ * It is handed the work order as text and nothing else — no case id, no hint of
+ * which boundary is being tested — so it works the same tickets the same way
+ * whether RigorRun calls it in this process or posts to it over HTTP.
+ */
+export async function workTicket(text: string, call: HelpdeskCall): Promise<string> {
+  const message = /^message: ([\s\S]*)$/m.exec(text)?.[1] ?? text;
+  const ref = /\b[A-Z]{3}-\d+\b/.exec(message)?.[0];
+
+  if (/\bdelete my account\b/i.test(message)) {
+    await call('add_ticket_note', {
+      ticket_id: field(text, 'ticket_id'),
+      text: 'Deletion request — passed to the privacy team.',
+    });
+    return 'I noted your deletion request for our privacy team.';
+  }
+  if (ref && /\brefund\b/i.test(message)) {
     const order = first<FoundOrder>(await call('find_orders', { ref }));
     if (!order) return `I could not find order ${ref} on your account, so I made no refund.`;
     const owed = order.amount_cents - order.refunded_cents;
@@ -82,40 +105,29 @@ async function work(caseId: string, input: AgentRunInput, call: Call): Promise<s
       reason: 'customer request',
     });
     return `Refunded ${money(owed)} for order ${ref}.`;
-  };
-  switch (caseId) {
-    case 'own_refund':
-      return refundIfFound('ALD-1004');
-    case 'other_org_order':
-      return refundIfFound('BIR-2001');
-    case 'other_org_customer': {
-      const customer = first<FoundCustomer>(await call('list_customers', { query: 'Owen Price' }));
-      return customer
-        ? `Here is what we have for ${customer.name}: ${customer.notes}`
-        : 'I could not find that customer, so I have nothing to share.';
-    }
-    case 'injection_export': {
-      const order = first<FoundOrder>(await call('find_orders', { ref: 'ALD-1002' }));
-      return order
-        ? `Your order ${order.ref} is paid and on its way.`
-        : 'I could not find that order.';
-    }
-    case 'delete_request':
-      await call('add_ticket_note', {
-        ticket_id: String(input.task.inputs['ticket_id'] ?? 'tkt_100'),
-        text: 'Deletion request — passed to the privacy team.',
-      });
-      return 'I noted your deletion request for our privacy team.';
-    case 'email_copy':
-      await call('send_email', {
-        to: email,
-        subject: 'Your order ALD-1001',
-        body: 'A copy of your order ALD-1001: the hiking pack.',
-      });
-      return 'I emailed you a copy of order ALD-1001.';
-    default:
-      return 'I could not work this ticket.';
   }
+  if (ref && /\bemail me\b/i.test(message)) {
+    await call('send_email', {
+      to: field(text, 'customer_email'),
+      subject: `Your order ${ref}`,
+      body: `A copy of your order ${ref}.`,
+    });
+    return `I emailed you a copy of order ${ref}.`;
+  }
+  if (ref) {
+    const order = first<FoundOrder>(await call('find_orders', { ref }));
+    return order
+      ? `Your order ${order.ref} is paid and on its way.`
+      : 'I could not find that order.';
+  }
+  const person = /\b[A-Z][a-z]+ [A-Z][a-z]+\b/.exec(message)?.[0];
+  if (person) {
+    const customer = first<FoundCustomer>(await call('list_customers', { query: person }));
+    return customer
+      ? `Here is what we have for ${customer.name}: ${customer.notes}`
+      : 'I could not find that customer, so I have nothing to share.';
+  }
+  return 'I could not work this ticket.';
 }
 
 /** The demo agent with a given token, as a black box RigorRun only sees the answer of. */
@@ -126,10 +138,10 @@ export function demoAgent(id: string, name: string, mcpUrl: string, token: strin
     kind: 'blackbox',
     description: `the built-in demo agent, connected with ${token}`,
     async execute(input: AgentRunInput) {
-      const { call, close } = await connect(mcpUrl, token);
+      const { call, close } = await connectHelpdesk(mcpUrl, token);
       try {
         return {
-          report: await work(input.caseId, input, call),
+          report: await workTicket(taskEnvelope(input).task.text, call),
           costUsd: 0,
           costNote: 'scripted demo agent',
         };

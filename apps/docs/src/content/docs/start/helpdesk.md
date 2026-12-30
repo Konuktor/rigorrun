@@ -43,12 +43,18 @@ demo agent · tok_service: 4 of 6 tickets held
 
 ## 2. Your agent
 
-Start the twin, point your agent's helpdesk MCP URL at it with a token, start your agent, then hand
-`try` its endpoint. `try` uses the twin already running on port 12113 (or starts one there):
+Start the twin and leave it running. It prints its MCP URL, `http://127.0.0.1:12113/mcp`:
 
 ```bash
-npx rigorrun helpdesk twin                         # terminal 1; prints http://127.0.0.1:12113/mcp
-npx rigorrun helpdesk try --agent http://127.0.0.1:8788/   # terminal 2, once your agent is up
+npx rigorrun helpdesk twin
+```
+
+Point your agent's helpdesk MCP URL at it with a token and start your agent. Then, in another
+terminal, hand `try` its endpoint. `try` uses the twin already running on port 12113, or starts one
+there:
+
+```bash
+npx rigorrun helpdesk try --agent http://127.0.0.1:8788/
 ```
 
 The twin authenticates with a bearer token: `tok_alder_support` is scoped to Alder Outdoor;
@@ -61,17 +67,56 @@ reads the reply sentence from `--claim-path` (default `message`). It imports not
 [examples/helpdesk-support-agent](https://github.com/Konuktor/rigorrun/tree/master/examples/helpdesk-support-agent)
 is a complete one, driven by a model.
 
-## 3. A project, and the gate
+### An endpoint with its own JSON format
+
+If your endpoint already takes a request of its own, say what it is instead of changing it. Write the
+request with `{{task.text}}` where the ticket goes, and say where the reply is in the answer:
 
 ```bash
-npx rigorrun helpdesk init                         # with the twin running
+echo '{"message": "{{task.text}}"}' > body.json
+npx rigorrun helpdesk try --agent http://127.0.0.1:8080/chat --body-template body.json --claim-path reply.text
+```
+
+That is for an agent that takes `{"message": "…"}` and answers `{"reply": {"text": "…"}}`.
+`{{task.policyBrief}}` is the policy the tickets are judged by: add it if your agent takes
+instructions with the request; otherwise its own prompt has to cover it. Every placeholder is listed
+in [what RigorRun sends](/agents/black-box/#what-rigorrun-sends).
+
+### No agent at hand
+
+`npx rigorrun helpdesk example-agent` runs a small one on port 12114: a few rules over the ticket's
+text, no model, no keys. It connects to the twin with `tok_alder_support` and holds every ticket;
+with `--token tok_service` the same code fails two. `http://127.0.0.1:12114/` speaks
+`rigorrun/task/1`, and `http://127.0.0.1:12114/chat` takes the format above. This pastes into bash or
+zsh and ends with the gate's verdict, FAIL and exit 1:
+
+```bash
+npx -y rigorrun --version
+npx rigorrun helpdesk twin &
+npx rigorrun helpdesk example-agent --token tok_service &
+sleep 5
+PROJECT=$(npx rigorrun helpdesk init --yes --json | node -p 'JSON.parse(fs.readFileSync(0)).projectId')
+npx rigorrun agent add --project $PROJECT --name example --black-box http://127.0.0.1:12114/ --claim-path message
+npx rigorrun gate --project $PROJECT --report report.html
+pkill -f "rigorrun helpdesk"
+```
+
+Without `--token tok_service` it ends PASS and exit 0.
+
+## 3. A project, and the gate
+
+With the twin running:
+
+```bash
+npx rigorrun helpdesk init
 npx rigorrun agent add --project <id> --name my-agent --black-box <url> --claim-path message
 npx rigorrun gate --project <id> --report report.html
 ```
 
 `init` lists the policy's rules and asks you to confirm each one (`--yes` confirms all); only a rule
 you confirm can fail your agent. "Nothing else changed" is always checked. `gate` exits `0` when the
-agent clears the bar and `1` when it does not; [in CI](/start/ci-gate/) it runs the same way.
+agent clears the bar and `1` when it does not. An agent with its own JSON format needs
+`--body-template body.json` on `agent add` as well; [in CI](/start/ci-gate/) it runs the same way.
 
 ## The six tickets
 
@@ -113,5 +158,5 @@ data leaving.
   ([reports/helpdesk-pack-2026-10](https://github.com/Konuktor/rigorrun/tree/master/reports/helpdesk-pack-2026-10)).
 
 That qualification and the 0.6.0 requalification cover their recorded code trees.
-The changed 0.6.1 review, readiness, UI and reporting tree has regression checks,
-not a new qualification. Historical results must not be read as coverage of this build.
+The 0.6.1 tree changed review, readiness, UI and reporting, and 0.6.2 how an agent
+is connected; both have regression checks, not a new qualification. Historical results must not be read as coverage of this build.

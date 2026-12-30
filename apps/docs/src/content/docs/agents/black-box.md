@@ -26,6 +26,24 @@ In the interface, at the agent step, choose **It is running already — send it 
 the system**, and give the address. Off this machine RigorRun only uses `https`, never follows a
 redirect, and only sends work to a host you explicitly agree to.
 
+Or from the command line. An agent that speaks `rigorrun/task/1` needs only its address:
+
+```bash
+npx rigorrun agent add --project <id> --black-box http://127.0.0.1:8080/task
+```
+
+An endpoint with its own JSON format and no probe needs two options more. `--body-template` is a file
+with the request it expects, and `--claim-path` is where its reply is in the answer:
+
+```bash
+echo '{"message": "{{task.text}}"}' > body.json
+npx rigorrun agent add --project <id> --black-box http://127.0.0.1:8080/chat --body-template body.json --claim-path reply.text
+```
+
+Without them the probe fails (`The endpoint answered 422, not {"ok":true}`), and the message names
+both. Such an endpoint cannot be asked whether it is ready, so RigorRun only checks that the address
+answers; the first case shows whether it does the work.
+
 Or in a setup spec:
 
 ```json

@@ -17,6 +17,7 @@ import {
   BlackBoxRequestSchema,
   ProjectStore,
   assertBlackBoxUrl,
+  bodyTemplateProblem,
   describeAgent,
   refuseCredentialInQuery,
   storeRoot,
@@ -188,13 +189,7 @@ function headersFrom(entries: readonly string[]): Record<string, string> {
   return headers;
 }
 
-/**
- * The body template, read and checked now rather than at the first case.
- *
- * Every value goes into the template inside a JSON string, so a usable
- * template is JSON before it is filled; and every placeholder must be one a
- * case can fill. Either mistake would otherwise surface as every case failing.
- */
+/** The body template, read and checked now rather than at the first case. */
 async function bodyTemplateFrom(path: string): Promise<string> {
   let template: string;
   try {
@@ -203,20 +198,7 @@ async function bodyTemplateFrom(path: string): Promise<string> {
     if (error instanceof CliError) throw error;
     throw new CliError(`Cannot read the body template ${path}.`);
   }
-  try {
-    JSON.parse(template);
-  } catch (error) {
-    throw new CliError(
-      `${path} is not JSON: ${(error as Error).message}. Placeholders go inside strings, as "{{task.text}}".`,
-    );
-  }
-  for (const [, placeholder] of template.matchAll(/\{\{\s*([\w.]+)\s*\}\}/g)) {
-    if (!/^(caseId|task\.\w+|inputs\.\w+)$/.test(placeholder ?? '')) {
-      throw new CliError(
-        `${path} uses {{${placeholder}}}, which no case can fill. Use {{caseId}}, {{task.text}}, ` +
-          '{{task.instruction}}, {{task.policyBrief}} or {{inputs.<name>}}.',
-      );
-    }
-  }
+  const problem = bodyTemplateProblem(template);
+  if (problem) throw new CliError(`${path} ${problem}`);
   return template;
 }

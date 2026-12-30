@@ -4,6 +4,8 @@ export const HELPDESK_PACK_ID = 'helpdesk';
 export const TWIN_HOST = '127.0.0.1';
 export const TWIN_PORT = 12113;
 export const TWIN_URL = `http://${TWIN_HOST}:${TWIN_PORT}/mcp`;
+/** Where `rigorrun helpdesk example-agent` listens. */
+export const EXAMPLE_AGENT_PORT = 12114;
 
 export const ALDER = 'alder';
 export const BIRCH = 'birch';

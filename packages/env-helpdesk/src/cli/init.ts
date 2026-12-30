@@ -158,5 +158,10 @@ export async function cmdInit(argv: string[], io: InitIo = terminalIo): Promise<
   say();
   say('Next');
   for (const command of next) say(`  ${command}`);
+  say();
+  say(
+    'An agent that takes its own JSON format: add --body-template <file> to `agent add`, and set',
+  );
+  say('--claim-path to where its reply is. No agent at hand: `rigorrun helpdesk example-agent`.');
   return 0;
 }

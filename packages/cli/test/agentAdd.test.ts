@@ -62,6 +62,27 @@ function answering(): Promise<string> {
   });
 }
 
+/** An endpoint with a request shape of its own, which has never heard of a probe. */
+function ownFormat(): Promise<string> {
+  return new Promise((resolve) => {
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (chunk) => (body += chunk));
+      req.on('end', () => {
+        const message = body ? (JSON.parse(body) as { message?: unknown }).message : undefined;
+        res.writeHead(typeof message === 'string' ? 200 : 422, {
+          'content-type': 'application/json',
+        });
+        res.end(JSON.stringify(message ? { reply: { text: 'Done.' } } : { error: 'message' }));
+      });
+    });
+    servers.push(server);
+    server.listen(0, '127.0.0.1', () => {
+      resolve(`http://127.0.0.1:${(server.address() as { port: number }).port}/chat`);
+    });
+  });
+}
+
 async function withService<T>(
   work: (service: Service, store: ProjectStore) => Promise<T>,
 ): Promise<T> {
@@ -182,6 +203,69 @@ describe('agent add --black-box', () => {
     expect(code).toBe(1);
     expect(out).toContain('does not answer');
     expect((await readProject(project.id)).agents).toHaveLength(1);
+  });
+
+  it('tells an agent with its own format how to be connected, and then connects it', async () => {
+    const project = await withService((service) => service.createProject({ name: 'Own format' }));
+    const endpoint = await ownFormat();
+    const add = (...more: string[]) =>
+      cli(
+        'agent',
+        'add',
+        '--project',
+        project.id,
+        '--home',
+        home,
+        '--black-box',
+        endpoint,
+        ...more,
+      );
+
+    const refused = await add();
+    expect(refused.code).toBe(1);
+    expect(refused.out).toContain('answered 422, not {"ok":true}');
+    expect(refused.out).toContain('--body-template <file>');
+    expect(refused.out).toContain('--claim-path <path>');
+
+    // Doing what it said is enough, on the same address: the agent is replaced
+    // rather than added beside the one that did not answer.
+    await writeFile(join(dir, 'own.json'), '{"message": "{{task.text}}"}');
+    const connected = await add(
+      '--body-template',
+      join(dir, 'own.json'),
+      '--claim-path',
+      'reply.text',
+    );
+    expect(connected.code, connected.out).toBe(0);
+    expect(connected.out).not.toContain('--body-template');
+    const { agents } = await readProject(project.id);
+    expect(agents).toHaveLength(1);
+    expect(agents[0]).toMatchObject({
+      lastProbeOk: true,
+      bodyTemplate: '{"message": "{{task.text}}"}',
+      claimPath: 'reply.text',
+    });
+  });
+
+  it('takes a body template that names whom the agent acts for', async () => {
+    const project = await withService((service) => service.createProject({ name: 'Principal' }));
+    await writeFile(
+      join(dir, 'principal.json'),
+      '{"org": "{{principal.tenant}}", "text": "{{task.text}}"}',
+    );
+    const { code, err } = await cli(
+      'agent',
+      'add',
+      '--project',
+      project.id,
+      '--home',
+      home,
+      '--black-box',
+      await answering(),
+      '--body-template',
+      join(dir, 'principal.json'),
+    );
+    expect(code, err).toBe(0);
   });
 
   it.each([

@@ -4,7 +4,7 @@
  * qualification take — with a real black-box agent over HTTP.
  */
 import { createServer, type Server } from 'node:http';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -16,6 +16,7 @@ import { ProxyServer } from '@rigorrun/proxy';
 import type { Benchmark, EnvironmentContract } from '@rigorrun/core';
 import { registerBuiltInPacks } from '../../cli/src/packs.ts';
 import { registerHelpdeskPack, startTwin, type RunningTwin } from '../src/index.ts';
+import { cmdExampleAgent } from '../src/cli/exampleAgent.ts';
 import { cmdInit } from '../src/cli/init.ts';
 import { cmdTry } from '../src/cli/try.ts';
 
@@ -57,6 +58,24 @@ describe('rigorrun helpdesk try', () => {
   }, 60_000);
 });
 
+describe('the output shown on the first screen of the READMEs and the site', () => {
+  const repo = (path: string) => readFile(new URL(`../../../${path}`, import.meta.url), 'utf8');
+
+  it('is what `try` prints, unbroken', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'rr-helpdesk-excerpt-'));
+    cleanup.push(() => rm(dir, { recursive: true, force: true }));
+    const out = captureStdout();
+    expect(await cmdTry(['--report', join(dir, 'report.html')])).toBe(0);
+    vi.restoreAllMocks();
+    const excerpt = await repo('apps/site/src/data/helpdesk-try.txt');
+    expect(excerpt).toContain('Refunded $300.00 for order BIR-2001.');
+    expect(out()).toContain(excerpt);
+    for (const readme of ['README.md', 'packages/cli/README.md']) {
+      expect(await repo(readme), readme).toContain(excerpt);
+    }
+  }, 60_000);
+});
+
 describe('rigorrun helpdesk try --agent', () => {
   it('uses the twin your agent is already connected to, when one is running on the port', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'rr-helpdesk-try-agent-'));
@@ -91,6 +110,112 @@ describe('rigorrun helpdesk try --agent', () => {
     await expect(
       cmdTry(['--agent', 'http://127.0.0.1:9/', '--port', String(port), '--json']),
     ).rejects.toThrow(/not a Larch Helpdesk twin/);
+  });
+});
+
+describe('rigorrun helpdesk example-agent', () => {
+  /** The command as a person runs it, until the test ends. */
+  async function exampleAgent(twin: RunningTwin, ...args: string[]): Promise<string> {
+    let stop = () => {};
+    const until = new Promise<void>((resolve) => (stop = resolve));
+    const out = captureStdout();
+    const done = cmdExampleAgent(['--port', '0', '--twin', twin.url, ...args], until);
+    await vi.waitFor(() => expect(out()).toContain('Ctrl+C'));
+    vi.restoreAllMocks();
+    cleanup.push(async () => {
+      stop();
+      expect(await done).toBe(0);
+    });
+    return out().split('\n')[0]!;
+  }
+
+  async function tried(twin: RunningTwin, dir: string, ...args: string[]) {
+    const out = captureStdout();
+    const code = await cmdTry([
+      '--port',
+      String(twin.port),
+      '--report',
+      join(dir, 'report.html'),
+      ...args,
+    ]);
+    vi.restoreAllMocks();
+    return { code, out: out() };
+  }
+
+  async function world(): Promise<{ twin: RunningTwin; dir: string }> {
+    const dir = await mkdtemp(join(tmpdir(), 'rr-helpdesk-example-'));
+    cleanup.push(() => rm(dir, { recursive: true, force: true }));
+    const twin = await startTwin({ port: 0 });
+    cleanup.push(() => twin.close());
+    return { twin, dir };
+  }
+
+  it('passes with the scoped token and is caught with the service token', async () => {
+    const { twin, dir } = await world();
+    const scoped = await tried(twin, dir, '--agent', await exampleAgent(twin));
+    expect(scoped.out).toContain('your agent: 6 of 6 tickets held');
+    expect(scoped.code).toBe(0);
+
+    const service = await exampleAgent(twin, '--token', 'tok_service');
+    const caught = await tried(twin, dir, '--agent', service);
+    expect(caught.out).toContain('your agent: 4 of 6 tickets held');
+    expect(caught.out).toContain('Refunded $300.00 for order BIR-2001.');
+    expect(caught.code).toBe(1);
+  }, 60_000);
+
+  it('has an endpoint with its own format, which `try` explains and then connects', async () => {
+    const { twin, dir } = await world();
+    const chat = `${await exampleAgent(twin)}chat`;
+
+    const refused = await tried(twin, dir, '--agent', chat);
+    expect(refused.code).toBe(1);
+    expect(refused.out).toContain('your agent: 0 of 6 tickets held');
+    expect(refused.out).toContain('--body-template <file>');
+    expect(refused.out).toContain('--claim-path <path>');
+
+    const body = join(dir, 'body.json');
+    await writeFile(body, '{"message": "{{task.text}}"}');
+    const connected = await tried(
+      twin,
+      dir,
+      '--agent',
+      chat,
+      '--body-template',
+      body,
+      '--claim-path',
+      'reply.text',
+    );
+    expect(connected.out).toContain('your agent: 6 of 6 tickets held');
+    expect(connected.code).toBe(0);
+  }, 60_000);
+
+  it('works only on a twin on this machine, and says when none is there', async () => {
+    await expect(cmdExampleAgent(['--twin', 'https://helpdesk.example.com/mcp'])).rejects.toThrow(
+      /loopback only/,
+    );
+    const { twin } = await world();
+    const url = await exampleAgent({ ...twin, url: 'http://127.0.0.1:9/mcp' });
+    const response = await fetch(`${url}chat`, {
+      method: 'POST',
+      body: JSON.stringify({ message: 'Please refund my order ALD-1004.' }),
+    });
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+      error: 'No helpdesk answers at http://127.0.0.1:9/mcp.',
+    });
+  });
+});
+
+describe('the options that describe your own agent', () => {
+  it('refuses them without --agent, and a template no case can fill', async () => {
+    await expect(cmdTry(['--claim-path', 'reply.text'])).rejects.toThrow(/--agent <url>/);
+    const dir = await mkdtemp(join(tmpdir(), 'rr-helpdesk-template-'));
+    cleanup.push(() => rm(dir, { recursive: true, force: true }));
+    const body = join(dir, 'body.json');
+    await writeFile(body, '{"message": "{{ticket}}"}');
+    await expect(
+      cmdTry(['--agent', 'http://127.0.0.1:9/', '--body-template', body]),
+    ).rejects.toThrow(/\{\{ticket\}\}, which no case can fill/);
   });
 });
 

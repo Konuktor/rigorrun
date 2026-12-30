@@ -12,7 +12,7 @@ inputs:
   version:
     description: Published rigorrun package version to run.
     required: false
-    default: '0.6.1'
+    default: '0.6.2'
   min-success:
     description: Optional minimum task-success rate from 0 to 1.
     required: false

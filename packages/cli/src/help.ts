@@ -5,7 +5,7 @@
  * artefact, so a stale value here is a support conversation about the wrong
  * release.
  */
-export const VERSION = '0.6.1';
+export const VERSION = '0.6.2';
 
 /**
  * The bundled recordings `rigorrun demo` replays, named here with the rest of
@@ -60,7 +60,9 @@ PROJECTS
                            Say what changed since the baseline run.
   agent add --project <id> --black-box <url>
                            Connect an agent that answers on an address and
-                           does each case's work itself. It is probed first.
+                           does each case's work itself. It is probed first;
+                           one with its own JSON format and no probe is
+                           connected with --body-template and --claim-path.
   agent list --project <id>
                            The agents on a project, and whether they answer.
   secrets list|set|remove  Credentials, which never leave this machine. Kept in
@@ -71,6 +73,8 @@ PACKS
   helpdesk try             The Larch Helpdesk suite, now: the built-in agents,
                            or yours with --agent <url>.
   helpdesk twin            The local Larch Helpdesk MCP twin (leave it running).
+  helpdesk example-agent   A small scripted HTTP agent, no keys: try connecting
+                           it before you connect yours.
   helpdesk init            A project that gates your agent on the helpdesk suite.
   stripe twin              A local twin of Stripe's API, to try it with no keys.
   stripe init              A project that tests a refund agent against Stripe
@@ -339,9 +343,11 @@ ADD OPTIONS
       --allow-host <host>       A host outside this machine the work may be sent
                                 to. Exact names only. Repeatable.
       --body-template <file>    A JSON body with {{caseId}}, {{task.text}},
-                                {{task.instruction}}, {{task.policyBrief}} or
-                                {{inputs.<name>}} inside strings, instead of the
-                                envelope.
+                                {{task.instruction}}, {{task.policyBrief}},
+                                {{inputs.<name>}} or {{principal.<name>}} inside
+                                strings, instead of the envelope. For an endpoint
+                                that takes its own JSON and has no probe: it is
+                                only checked to be reachable.
       --completion <how>        When the agent's work counts as done:
                                   response  when it answers (default); a 202 is not done
                                   poll      when the statusUrl it answers with says so

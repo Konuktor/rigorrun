@@ -55,7 +55,8 @@ test environment. No customer, revenue, funding or market-size claim is made her
 - Direct tool-call permission checks: being built, not a current blanket guarantee.
 - A connection, demo or passing suite does not prove arbitrary workflow safety.
 - Regression checks for the 0.6.1 review, readiness, guided Helpdesk path and
-  report changes are not a new qualification. Historical qualification does
+  report changes, and the 0.6.2 agent-connection changes, are not a new
+  qualification. Historical qualification does
   not cover this changed tree.
 
 ## Start
@@ -63,6 +64,11 @@ test environment. No customer, revenue, funding or market-size claim is made her
 - No-key, model-free Helpdesk twin pair: `npx rigorrun helpdesk try`.
   The command exits 0 when its paired demo completes even if one control fails;
   that process exit is not a candidate's release PASS.
+- Your own HTTP agent, connected to the twin:
+  `npx rigorrun helpdesk try --agent <url>`. An endpoint with its own JSON format
+  and no probe adds `--body-template <file> --claim-path <path>`.
+- No agent at hand: `npx rigorrun helpdesk example-agent` serves a scripted one,
+  no model and no keys, for `rigorrun agent add` and `rigorrun gate`.
 - Setup and concrete pack paths: https://rigorrun.xyz/start
 - Guided own-HTTP-agent path: https://docs.rigorrun.xyz/start/agent-release-check/
 - Architecture and limitations: https://rigorrun.xyz/how-it-works

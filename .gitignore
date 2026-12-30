@@ -30,8 +30,11 @@ apps/*/.astro/
 # Audit scratch: upstream clones and disposable state, never committed.
 tmp/
 
-# Python bytecode from the SDK tests.
-__pycache__/
+# What Python writes beside the SDK: bytecode, packaging metadata, builds.
+**/__pycache__/
+*.pyc
+*.egg-info/
+sdk/python/build/
 
 # What `rigorrun stripe init` writes for whoever runs it.
 rigorrun-stripe/

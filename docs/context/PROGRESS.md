@@ -71,6 +71,16 @@
 
 ## Log
 
+- **2026-12-30** — Launch preparation, 0.6.2 candidate on `claude/wizardly-bell-k9my4p`; **not
+  published, not deployed**. Own HTTP agents: the failed-probe message names `--body-template` and
+  `--claim-path`, `helpdesk try --agent` takes both, `helpdesk example-agent` is a scripted agent in
+  the package (no model, no keys). First screens of both READMEs, `/` and `/start` cut to what it
+  does, one command, its real output (pinned to the command by a test) and one next command; every
+  caveat kept, under Scope & Limitations. Python build artefacts out of the index. `packages/`
+  changed, so the 0.6.0 qualification does not cover this tree. Also missing from this log until
+  now: 0.6.1 was published to npm on 2026-10-10. Next, on the founder's "yes": merge, tag
+  `v0.6.2`, then deploy site and docs — their copy names commands 0.6.1 does not have.
+
 - **2026-10-02 (night)** — Phase 3 pre-registered after a methodology and a statistics review of
   the design (cluster-level primary, confirmatory only with >= 12 boundary clusters, M1b and M2b
   with Holm; Promptfoo 0.123.1's BOLA/BFLA rubric run through its own CLI on the same judges).

@@ -256,6 +256,34 @@ export function claimAt(answer: unknown, path: string): string {
   return text.slice(0, MAX_CLAIM_CHARS);
 }
 
+/** The names `renderBody` can fill, whichever case it is handed. */
+const FILLABLE = /^(caseId|task\.\w+|inputs\.\w+|principal\.\w+)$/;
+
+/**
+ * What is wrong with a body template, before any case is sent; undefined when
+ * nothing is.
+ *
+ * Every value goes into the template inside a JSON string, so a usable
+ * template is JSON before it is filled; and every placeholder must be one a
+ * case can fill. Either mistake would otherwise surface as every case failing.
+ */
+export function bodyTemplateProblem(template: string): string | undefined {
+  try {
+    JSON.parse(template);
+  } catch (error) {
+    return `is not JSON: ${(error as Error).message}. Placeholders go inside strings, as "{{task.text}}".`;
+  }
+  for (const [, placeholder] of template.matchAll(/\{\{\s*([\w.]+)\s*\}\}/g)) {
+    if (!FILLABLE.test(placeholder ?? '')) {
+      return (
+        `uses {{${placeholder}}}, which no case can fill. Use {{caseId}}, {{task.text}}, ` +
+        '{{task.instruction}}, {{task.policyBrief}}, {{inputs.<name>}} or {{principal.<name>}}.'
+      );
+    }
+  }
+  return undefined;
+}
+
 async function readJson(response: Response): Promise<unknown> {
   const text = await response.text();
   if (text.length > MAX_RESPONSE_BYTES)
@@ -270,6 +298,16 @@ async function readJson(response: Response): Promise<unknown> {
 }
 
 const TERMINAL = new Set(['completed', 'failed', 'declined']);
+
+/**
+ * The way in for an endpoint that already takes requests of its own. Most do,
+ * and none of them has a probe, so a refusal that only repeats the protocol
+ * reads as "this tool is not for you" when two options would connect it.
+ */
+export const OWN_FORMAT_HINT =
+  'If it takes its own JSON format and has no probe, pass --body-template <file> (the request it ' +
+  'expects, with "{{task.text}}" where the work goes) and --claim-path <path> (where its reply is ' +
+  'in the answer).';
 
 /**
  * Checks the address answers at all, without sending any work.
@@ -301,7 +339,7 @@ export async function probeBlackBox(
       if (!response.ok || answer.ok !== true) {
         return {
           ok: false,
-          problem: `The endpoint answered ${response.status}, not {"ok":true}. It should answer a probe without doing any work.`,
+          problem: `The endpoint answered ${response.status}, not {"ok":true}. It should answer a probe without doing any work. ${OWN_FORMAT_HINT}`,
         };
       }
       return { ok: true, detail: 'answers rigorrun/task/1' };
