@@ -90,3 +90,8 @@ Below these: Gitea, Reactive Resume, Payload, Postiz, ERPNext, Outline, Directus
 OpenMetadata, SonarQube, Baserow. Left out for missing a condition, among the larger: Dify (its
 credential is in the address), Supabase (no credential per request when self-hosted), Appwrite and
 Sentry (stdio when self-hosted), Metabase and GitLab (OAuth only), Mattermost (paid licence).
+
+## Result
+
+> Added after the queue was committed. The code is frozen at `e4a6a481` (`packages/` as of that commit)
+> and was pushed before any server below was started.
