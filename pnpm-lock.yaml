@@ -228,6 +228,19 @@ importers:
         specifier: ^4.1.12
         version: 4.5.4
 
+  fixtures/external/mcp-clinic-desk:
+    dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.30.0
+        version: 1.30.0(zod@4.5.4)
+      zod:
+        specifier: ^4.1.12
+        version: 4.5.4
+    devDependencies:
+      tsx:
+        specifier: ^4.21.1
+        version: 4.23.13
+
   fixtures/external/mcp-venue-desk:
     dependencies:
       '@modelcontextprotocol/sdk':
@@ -314,6 +327,9 @@ importers:
       '@rigorrun/env-mcp':
         specifier: workspace:*
         version: link:../env-mcp
+      '@rigorrun/env-permissions':
+        specifier: workspace:*
+        version: link:../env-permissions
       '@rigorrun/env-stripe':
         specifier: workspace:*
         version: link:../env-stripe
@@ -526,6 +542,40 @@ importers:
       '@rigorrun/environment':
         specifier: workspace:*
         version: link:../environment
+
+  packages/env-permissions:
+    dependencies:
+      '@rigorrun/agents':
+        specifier: workspace:*
+        version: link:../agents
+      '@rigorrun/core':
+        specifier: workspace:*
+        version: link:../core
+      '@rigorrun/daemon':
+        specifier: workspace:*
+        version: link:../daemon
+      '@rigorrun/environment':
+        specifier: workspace:*
+        version: link:../environment
+      '@rigorrun/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@rigorrun/proxy':
+        specifier: workspace:*
+        version: link:../proxy
+      '@rigorrun/runner':
+        specifier: workspace:*
+        version: link:../runner
+      zod:
+        specifier: ^4.1.12
+        version: 4.5.4
+    devDependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.30.0
+        version: 1.30.0(zod@4.5.4)
+      '@rigorrun/env-helpdesk':
+        specifier: workspace:*
+        version: link:../env-helpdesk
 
   packages/env-stripe:
     dependencies:

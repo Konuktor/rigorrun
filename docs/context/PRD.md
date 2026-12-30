@@ -78,11 +78,16 @@ holds $0.30 refunded on another customer's charge (R-FLAGSHIP).
 
 ### 0.7.0 — your own system
 
-- **R4.1** A permission matrix (YAML): tenant field, tenants, roles, allowed tools and argument
-  scopes, sinks, marker fields; an LLM may draft it, a person must confirm it before it can block.
-- **R4.2** `rigorrun permissions init --mcp <cmd|url> --tenant-field … --as A=… --other B=…`
-  seeds tenant B through the server's own tools and compiles cases from the matrix.
+- **R4.1** A permission matrix (JSON first): tenant field, the two tenants, role, read tools, sinks,
+  forbidden tools; `permissions draft` writes it by rule, a person must confirm it before it can
+  block. An LLM draft (D-002) is a later step. The schema stays v0 until real systems have been
+  described in it.
+- **R4.2** `rigorrun permissions init --matrix permissions.json` compiles cases from the confirmed
+  matrix. Tenant B is a tenant that **already exists** in the test system, read with its own
+  credential; RigorRun does not create it (the server's own tools usually cannot).
   _Acceptance:_ qualification on an unseen fixture.
+- **R4.3** An agent that does no work never passes, and a read of any one of B's records is caught
+  however many B has. _Acceptance:_ [tasks/PHASE-4-PLAN.md](tasks/PHASE-4-PLAN.md), Stage 1 gate.
 
 ### Later — only on a design partner's request
 

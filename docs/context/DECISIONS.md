@@ -4,6 +4,16 @@
 > [POSITIONING.md](POSITIONING.md) in the same commit. Entries are never edited after the fact;
 > a reversal is a new entry.
 
+## D-009 · 2026-12-30 · Phase 4 begins: stages 0 and 1 of its plan
+
+The founder said to start stages 0 and 1 of [PHASE-4-PLAN.md](tasks/PHASE-4-PLAN.md): merge the
+`phase4/prep` prototype and close the two false passes found in it. With them go P2 (a read is
+decided by whose record it is) and P3 (the control has to show work), which Stage 1 is made of. The
+rest of the plan, MCP over HTTP first and Stage 4 only after a team agrees to try it among it, is
+still a proposal. The pack is registered without the release gate and without a line in `--help`,
+and no public text mentions it. **Why:** a pack that passes a silent agent is worse than none, and
+these two stages wait for nobody.
+
 ## D-008 · 2026-10-02 · Release 0.6.0; the helpdesk pack leads; positioning statuses follow the evidence
 
 The founder said "yes" to releasing 0.6.0, to updating POSITIONING.md and to rewriting email v2

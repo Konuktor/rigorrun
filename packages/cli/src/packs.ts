@@ -19,6 +19,7 @@ import {
   type PackDefinition,
 } from '@rigorrun/environment';
 import { registerHelpdeskPack } from '@rigorrun/env-helpdesk';
+import { registerPermissionsPack } from '@rigorrun/env-permissions';
 import { registerStripePack } from '@rigorrun/env-stripe';
 
 /**
@@ -30,6 +31,15 @@ import { registerStripePack } from '@rigorrun/env-stripe';
  */
 const BUILT_IN: readonly (() => PackDefinition)[] = [registerStripePack, registerHelpdeskPack];
 
+/**
+ * Packs still being built. They run when typed by name, and that is all: no
+ * line in `--help`, and no release gate, because a suite nobody has qualified
+ * must not be able to say PASS to a build. A pack moves up to `BUILT_IN` when
+ * its pre-registered qualification passes, and not before.
+ */
+const UNQUALIFIED: readonly (() => PackDefinition)[] = [registerPermissionsPack];
+const unlisted = new Set<string>();
+
 let registered = false;
 
 /** Registers every pack this build ships. Safe to call more than once. */
@@ -37,6 +47,11 @@ export function registerBuiltInPacks(): void {
   if (registered) return;
   registered = true;
   for (const register of BUILT_IN) registerPack(register(), { projectReleaseGate: true });
+  for (const register of UNQUALIFIED) {
+    const pack = register();
+    registerPack(pack);
+    unlisted.add(pack.id);
+  }
 }
 
 /**
@@ -64,6 +79,8 @@ export function packCommands(
   ownCommands: ReadonlySet<string>,
 ): { id: string; description: string }[] {
   return listPacks()
-    .filter((pack) => pack.cli !== undefined && !ownCommands.has(pack.id))
+    .filter(
+      (pack) => pack.cli !== undefined && !ownCommands.has(pack.id) && !unlisted.has(pack.id),
+    )
     .map((pack) => ({ id: pack.id, description: pack.description }));
 }

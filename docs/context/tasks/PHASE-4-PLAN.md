@@ -1,10 +1,11 @@
 # Phase 4 plan — permission tests on your own MCP server (target 0.7.0)
 
-> **Status: PROPOSED, 2026-12-30.** Nothing here is decided until the founder says "yes"; then the
-> decisions below go to `DECISIONS.md` and the requirements to `PRD.md`. It builds on
-> `PHASE-4-DESIGN.md` (v0, D1–D8) on branch `phase4/prep` and changes parts of it. `N-BYO` and
-> `B-CALLS` in `CLAIMS.md` stay as they are until Stage 4 returns GO. Every number below is a
-> development check, not a qualification, and is not for public copy.
+> **Status: stages 0 and 1 approved by the founder, 2026-12-30 (D-009), with decisions P2 and P3.
+> Everything else here is still PROPOSED** and waits for a "yes" of its own. It builds on
+> `PHASE-4-DESIGN.md` (v0, D1–D8) and changes parts of it. `N-BYO` and `B-CALLS` in `CLAIMS.md` stay
+> as they are until Stage 4 returns GO. Every number below is a development check, not a
+> qualification, and is not for public copy. "Where the work stands" describes the prototype as it
+> was found, before Stage 0.
 
 ## What is true when this ships
 
