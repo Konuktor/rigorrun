@@ -1,7 +1,5 @@
-#!/usr/bin/env node
-/** Streamable HTTP entry point and loopback-only test-twin hooks. */
+/** Streamable HTTP and loopback-only test-twin hooks. */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { fileURLToPath } from 'node:url';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { HelpdeskDb, helpdeskDb, helpdeskStateSchema } from './db.ts';
 import { createHelpdeskServer } from './server.ts';
@@ -158,10 +156,4 @@ export async function startTwin(options: TwinOptions = {}): Promise<RunningTwin>
         http.close((error) => (error ? reject(error) : resolve()));
       }),
   };
-}
-
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const port = Number(process.env['PORT'] ?? 8932);
-  const twin = await startTwin({ port });
-  console.log(`larch-helpdesk-mcp listening on ${twin.url}`);
 }

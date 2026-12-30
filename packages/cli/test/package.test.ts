@@ -9,7 +9,7 @@
  * because none of them are on npm.
  */
 import { describe, expect, it } from 'vitest';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const here = fileURLToPath(new URL('..', import.meta.url));
@@ -38,6 +38,8 @@ async function workspaceManifest(): Promise<{ name: string }> {
     await readFile(fileURLToPath(new URL('../../../package.json', import.meta.url)), 'utf8'),
   ) as never;
 }
+
+const packagesDir = fileURLToPath(new URL('../..', import.meta.url)).replace(/[\\/]$/, '');
 
 describe('what gets published', () => {
   it('does not share a name with the workspace that builds it', async () => {
@@ -172,6 +174,23 @@ describe('what gets published', () => {
 });
 
 describe('the executable shim', () => {
+  // Everything is bundled into one file, where `import.meta.url` is the CLI's
+  // own address in every module. "Was I run directly?" is then true for all of
+  // them at once, and `node dist/rigorrun.mjs --version` started a server.
+  it('bundles no module that starts itself when run directly', async () => {
+    const found: string[] = [];
+    for (const name of await readdir(packagesDir)) {
+      const src = `${packagesDir}/${name}/src`;
+      for (const file of await readdir(src, { recursive: true }).catch(() => [])) {
+        if (!file.endsWith('.ts')) continue;
+        if ((await readFile(`${src}/${file}`, 'utf8')).includes('process.argv[1]')) {
+          found.push(`${name}/src/${file}`);
+        }
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
   it('avoids syntax an old Node could not parse', async () => {
     // The whole point of the shim is to produce a sentence rather than a
     // syntax error on a runtime too old to run the bundle. Anything modern in
