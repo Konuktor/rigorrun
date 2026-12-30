@@ -23,6 +23,7 @@ import Command from '../components/Command.astro';
 import ClaimGap from '../components/ClaimGap.astro';
 import ClaimReality from '../components/ClaimReality.astro';
 import TryOutput from '../components/TryOutput.astro';
+import Offers from '../components/Offers.astro';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { RELEASE_LABEL, VERSION, DOCS_URL, REPO_URL, CONTACT_EMAIL, PILOT_HREF, contactHref } from '../site';
@@ -464,20 +465,17 @@ npx rigorrun stripe init --twin --yes`}</code></pre>
     </ul>
   </Section>
 
-  <Section ruled id="business-model">
-    <div class="grid gap-10 lg:grid-cols-[1.1fr_1fr] lg:gap-16">
-      <div>
-        <Eyebrow>Open source and commercial work</Eyebrow>
-        <h2 class="mt-4 text-display font-medium text-balance">Open source is the entry point. Your workflow is the paid work.</h2>
-        <p class="mt-5 text-lead text-secondary">Keep the runner free. Pay for a scoped pilot that makes your own workflow testable: agreed rules, integration, test data, readbacks and a repeatable release check.</p>
-      </div>
-      <ol class="space-y-6">
-        <li><h3 class="text-title font-medium">Use the MIT runner</h3><p class="mt-2 text-support text-secondary">Run locally, inspect the code and try the bundled scenarios. No account or subscription required.</p></li>
-        <li><h3 class="text-title font-medium">Agree a paid pilot</h3><p class="mt-2 text-support text-secondary">One workflow, explicit integration scope and acceptance criteria. Feasibility and price are agreed before work; unsupported systems are not sold as ready-made packs.</p></li>
-        <li><h3 class="text-title font-medium">Team workspace — planned</h3><p class="mt-2 text-support text-secondary">Shared run history, approvals and managed workflow checks are the proposed subscription value. Not built yet; there is no hosted tier or checkout today.</p></li>
-      </ol>
+  <Section ruled id="offers">
+    <div class="max-w-3xl">
+      <Eyebrow>Offers</Eyebrow>
+      <h2 class="mt-4 text-display font-medium text-balance">Open source is the entry point. Your workflow is the paid work.</h2>
+      <p class="mt-5 text-lead text-secondary">
+        The runner is free and stays free. A pilot is for the part it does not cover: your own
+        system, your rules, and the failure you want caught before release.
+      </p>
     </div>
-    <p class="mt-8 flex flex-wrap gap-x-6 gap-y-3 text-support"><a class="rr-link" href="/access">Compare the offers</a><a class="rr-link" href="/company">The product thesis and next milestones</a></p>
+    <div class="mt-10"><Offers level="h3" /></div>
+    <p class="mt-8 text-support"><a class="rr-link" href="/access">What is agreed before a pilot starts</a></p>
   </Section>
 
   <!-- ─────────────────────────────────────────────────────────── what you get -->
@@ -612,8 +610,8 @@ npx rigorrun stripe init --twin --yes`}</code></pre>
             Bring one workflow you need to trust.
           </h2>
           <p class="mt-5 max-w-lg text-lead text-secondary">
-            Show the team a recorded run, try the local twin, then discuss your integration.
-            A pilot starts with observable state, a safe test environment and one failure worth catching.
+            Try the local twin, send it your own agent, then show the team the report. A pilot starts
+            with observable state, a safe test environment and one failure worth catching.
           </p>
           <div class="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Button href={PILOT_HREF} size="lg">Discuss a paid pilot</Button>
@@ -622,20 +620,20 @@ npx rigorrun stripe init --twin --yes`}</code></pre>
         </div>
 
         <div class="space-y-3">
-          <Command command="npx rigorrun demo" class="w-full" label="Command, again: npx rigorrun demo" />
           <Command
-            command="npx rigorrun stripe twin"
+            command="npx rigorrun helpdesk try"
             class="w-full"
-            label="Command, again: npx rigorrun stripe twin"
+            label="Command, again: npx rigorrun helpdesk try"
           />
           <Command
-            command="npx rigorrun stripe init --twin --yes"
+            command="npx rigorrun helpdesk try --agent <your agent URL>"
             class="w-full"
-            label="Command, again: npx rigorrun stripe init --twin --yes"
+            label="Command, again: npx rigorrun helpdesk try --agent"
           />
+          <Command command="npx rigorrun demo" class="w-full" />
           <p class="pt-1 text-meta text-muted">
             The runner stays free. Paid pilots are scoped by agreement; the team subscription is planned.
-            <a class="rr-link" href="/access">Free runner or paid pilot?</a>
+            <a class="rr-link" href="#offers">Free runner or paid pilot?</a>
             Rather not set it up alone?
             <a class="rr-link" href={contactHref(CONTACT_EMAIL)}>I will do it with you on a call.</a>
           </p>

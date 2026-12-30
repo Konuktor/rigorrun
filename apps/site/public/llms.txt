@@ -31,10 +31,15 @@ limitations and errata. New development changes are not qualified by old reports
 
 ## Offers and proposed business model
 
-- Open-source runner: free to self-host.
-- Scoped verification pilot: proposed paid service for one agreed workflow,
-  adapter feasibility, explicit rules, system readbacks and repeatable acceptance.
-  Quote only after scoping; custom permission packs are not ready-made integrations.
+- Open-source runner: free, MIT, self-hosted. The bundled Helpdesk and Stripe
+  tickets, your own HTTP agent on them with no code changes, an HTML report and a
+  release gate for CI.
+- Scoped verification pilot: paid work, quoted after scoping, for a team whose
+  agent acts for many customers. One workflow in the team's own test environment:
+  feasibility first, then agreed rules, cases for the failures they name, an
+  evidence report and a release check for their CI. Custom permission packs are
+  not ready-made integrations. A report can support a security review; it is not
+  an audit.
 - Team workspace — planned: a possible subscription for shared history,
   approvals and operated checks. No hosted workspace, subscription billing,
   checkout or validated pricing is available in this MVP.
