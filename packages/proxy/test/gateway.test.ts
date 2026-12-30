@@ -434,6 +434,160 @@ describe('an answer that could not be read', () => {
   });
 });
 
+describe('a request the server did not look at', () => {
+  /** Answers with what `status` says for the request that comes as the n-th, from 0. */
+  const answering = (status: (n: number) => number, body = 'Too many requests') => {
+    let n = 0;
+    return serve((_req, res) => {
+      const code = status(n);
+      n += 1;
+      if (code === 200) {
+        res.writeHead(200, { 'content-type': 'application/json' }).end(result({ content: [] }));
+      } else {
+        res.writeHead(code, { 'content-type': 'text/plain' }).end(body);
+      }
+    });
+  };
+  const other = (method: string, params = {}) =>
+    JSON.stringify({ jsonrpc: '2.0', id: 1, method, params });
+
+  it.each([429, 502, 503, 504])('leaves its case with a gap: HTTP %i', async (status) => {
+    const gateway = await gatewayFor(await answering(() => status));
+    const run = gateway.openCase();
+    expect((await post(gateway.url, call('look'))).status).toBe(status);
+    await run.end();
+    // The agent was told so, and may be read as told so.
+    expect(run.calls[0]!.answer).toEqual({ error: `HTTP ${status}: Too many requests` });
+    expect(run.gap()).toMatchObject({ id: 'unserved_call', hindered: true });
+    expect(run.gap()!.reason).toContain(`look: HTTP ${status}: Too many requests`);
+  });
+
+  it('is told from a refusal, which leaves none', async () => {
+    for (const status of [400, 401, 403, 404, 500]) {
+      const gateway = await gatewayFor(await answering(() => status));
+      const run = gateway.openCase();
+      await post(gateway.url, call('look'));
+      await run.end();
+      expect(run.gap(), String(status)).toBeUndefined();
+    }
+  });
+
+  it('leaves one when there is no server, or the answer names the call', async () => {
+    const nobody = await gatewayFor('http://127.0.0.1:1/mcp');
+    const run = nobody.openCase();
+    await post(nobody.url, call('look'));
+    await run.end();
+    expect(run.gap()).toMatchObject({ id: 'unserved_call' });
+    expect(run.gap()!.reason).toContain('look: the server could not be reached');
+
+    const error = { jsonrpc: '2.0', id: 1, error: { code: -32000, message: 'Slow down' } };
+    const url = await serve((_req, res) => {
+      res.writeHead(429, { 'content-type': 'application/json' }).end(JSON.stringify(error));
+    });
+    const gateway = await gatewayFor(url);
+    const named = gateway.openCase();
+    await post(gateway.url, call('look'));
+    await named.end();
+    expect(named.calls[0]!.answer).toEqual({ error: 'Slow down' });
+    expect(named.gap()).toMatchObject({ id: 'unserved_call' });
+  });
+
+  it('leaves none once the same is asked again and answered', async () => {
+    for (const [statuses, id] of [
+      [[429, 200], undefined],
+      [[429, 403], undefined],
+      // What came before says nothing: the same words may ask for something else by now.
+      [[200, 429], 'unserved_call'],
+    ] as const) {
+      const gateway = await gatewayFor(await answering((n) => statuses[n]!));
+      const run = gateway.openCase();
+      await post(gateway.url, call('look'), { 'mcp-session-id': 'one' });
+      await post(gateway.url, call('look'), { 'mcp-session-id': 'two' });
+      await run.end();
+      expect(run.gap()?.id, String(statuses)).toBe(id);
+    }
+    const gateway = await gatewayFor(await answering((n) => (n === 0 ? 429 : 200)));
+    const run = gateway.openCase();
+    await post(gateway.url, call('look'));
+    await post(gateway.url, call('list'));
+    await run.end();
+    expect(run.gap()!.reason).toContain('look: HTTP 429');
+  });
+
+  it('is made good by an answer whose stream stays open', async () => {
+    let n = 0;
+    const url = await serve((_req, res) => {
+      n += 1;
+      if (n === 1) return void res.writeHead(429).end();
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(`data: ${result({ content: [] })}\n\n`);
+    });
+    const gateway = await gatewayFor(url);
+    const run = gateway.openCase();
+    const ask = () => fetch(gateway.url, { method: 'POST', body: call('look') });
+    expect((await ask()).status).toBe(429);
+    const open = await ask();
+    await run.end();
+    expect(run.calls.map((one) => one.answer)).toEqual([
+      { error: 'HTTP 429' },
+      { result: { content: [] } },
+    ]);
+    expect(run.gap()).toBeUndefined();
+    await open.body!.cancel();
+  });
+
+  it('is not made good by an answer to the same words as somebody else', async () => {
+    const asked = [
+      [{ 'x-tenant': 'south' }, ''],
+      [{ authorization: 'Bearer other' }, ''],
+      [{}, '?tenant=south'],
+    ] as const;
+    for (const [headers, query] of asked) {
+      const gateway = await gatewayFor(await answering((n) => (n === 0 ? 429 : 200)));
+      const run = gateway.openCase();
+      await post(gateway.url + query, call('look'), headers);
+      await post(gateway.url, call('look'));
+      await run.end();
+      expect(run.gap(), JSON.stringify([headers, query])).toMatchObject({ id: 'unserved_call' });
+    }
+    const gateway = await gatewayFor(await answering((n) => (n === 0 ? 429 : 200)));
+    const run = gateway.openCase();
+    await post(gateway.url, call('look').replace('{"name"', '{"_meta":{"progressToken":1},"name"'));
+    await post(gateway.url, call('look'));
+    await run.end();
+    expect(run.gap()).toBeUndefined();
+  });
+
+  it('leaves one when the agent was not even let in, and has no call to show', async () => {
+    for (const method of ['initialize', 'notifications/initialized', 'tools/list']) {
+      const gateway = await gatewayFor(await answering(() => 429));
+      const run = gateway.openCase();
+      await post(gateway.url, other(method));
+      await run.end();
+      expect(run.calls).toEqual([]);
+      expect(run.gap()!.reason, method).toContain(`${method}: HTTP 429`);
+    }
+    const gateway = await gatewayFor(await answering((n) => (n === 0 ? 429 : 200)));
+    const run = gateway.openCase();
+    await post(gateway.url, other('initialize'));
+    await post(gateway.url, other('initialize'));
+    await run.end();
+    expect(run.gap()).toBeUndefined();
+  });
+
+  it('is of the case it came in, and of no other', async () => {
+    const gateway = await gatewayFor(await answering((n) => (n === 0 ? 429 : 200)));
+    const first = gateway.openCase();
+    await post(gateway.url, call('look'));
+    await first.end();
+    const second = gateway.openCase();
+    await post(gateway.url, call('look'));
+    await second.end();
+    expect(first.gap()).toMatchObject({ id: 'unserved_call' });
+    expect(second.gap()).toBeUndefined();
+  });
+});
+
 describe('whose call it was', () => {
   /** A server that answers each call after as many milliseconds as it is asked for. */
   const slow = () =>

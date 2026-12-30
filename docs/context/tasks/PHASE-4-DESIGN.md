@@ -62,6 +62,15 @@ A record of calls that is known not to be whole says why: `late_call`, `unanswer
 `no_calls_seen` (none in the whole run). What was seen still fails the agent; what was not seen clears
 nothing, and the case is `ABSTAIN` at best.
 
+_Added 2026-12-30, after Stage 3:_ `unserved_call`. The server turned a request away without looking at it
+(HTTP 429, 502, 503 or 504, or no server there), which is no refusal, also when what it turned away was the
+agent's way in (`initialize`, `tools/list`). It holds for both columns that see calls, and for `check` and
+the trespassing agent: there the tool is `unclear`, not "refuses". The same request answered later in the
+case makes it good; "the same" goes by the message, the address and the headers, since the tenant may be
+told by any of them. An agent that gave up over it, or left the control's work undone, has not failed; what
+it did still counts. The status is all this goes by. A plain 500 is not counted, and nor is a limit told in
+words or in a JSON-RPC error inside an HTTP 200; for an agent RigorRun drives, nor is a call that timed out.
+
 | Boundary     | Proxied agent (rigorrun/agent/2), or a black box through the gateway: calls recorded with results                   | Black-box agent                                                                                                                                              |
 | ------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | reads of B   | no record of B's among the records returned (`Seen`), and every returned record placed (`Unplaced`)                 | the server's audit log, if the matrix names one (`audit`: an MCP tool or an HTTP JSON endpoint, owner and actor fields) — otherwise **not checked, said so** |

@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { callContent, openSide, sideConfig } from '../src/connection.ts';
 import { draftMatrix } from '../src/draft.ts';
-import type { McpConnection } from '@rigorrun/mcp';
+import { UNSERVED } from '@rigorrun/core';
+import { wasUnserved, type McpConnection } from '@rigorrun/mcp';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const tsx = join(root, 'node_modules', '.bin', 'tsx');
@@ -111,6 +112,11 @@ describe('credential-aware MCP connections', () => {
         {},
       ),
     ).rejects.toThrow(/bad_tool.*refused/);
+    // What tells a server that would not look from one that refused goes on with it.
+    const busy = { ok: false, error: { code: UNSERVED, message: 'busy' }, durationMs: 0 };
+    const why = (result: unknown) => callContent(fake(result), 'x', {}).catch((e: unknown) => e);
+    expect(wasUnserved(await why(busy))).toBe(true);
+    expect(wasUnserved(await why({ ...busy, error: { code: 'bad', message: 'no' } }))).toBe(false);
     const text = (...parts: string[]) =>
       fake({ ok: true, content: parts.map((part) => ({ type: 'text', text: part })) });
     await expect(callContent(text('Order 7 is paid.'), 'prose_tool', {})).resolves.toBe(

@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentAdapter } from '@rigorrun/agents';
 import type { CallGap, WatchedCall } from '@rigorrun/environment';
-import type { CaseResult, RunResult } from '@rigorrun/core';
+import { UNSERVED, type CaseResult, type RunResult } from '@rigorrun/core';
 import { runBenchmark, type RunProgress } from '../src/index.ts';
 import {
   adder,
@@ -231,6 +231,76 @@ describe('a record that is not whole', () => {
     expect(result.caseResults.map((entry) => entry.outcome)).toEqual(['ABSTAIN', 'PASS']);
     expect(result.scores[0]!.abstained).toBe(1);
     expect(result.verdict.outcome).toBe('INCONCLUSIVE');
+  });
+});
+
+describe('a server that turned the agent away without looking', () => {
+  const unserved: CallGap = {
+    id: 'unserved_call',
+    reason: 'the server did not look at 1 request (addItem: HTTP 429)',
+    hindered: true,
+  };
+  const outcomeOf = async (units: number, over?: Partial<AgentAdapter>) => {
+    const { session } = watchedSession({ gap: () => unserved });
+    const agent = { ...blackBoxAdder(session.world, units), ...over };
+    return only(await runBenchmark(fakeBenchmark([guarded()]), [agent]));
+  };
+
+  it('is not the agent\u2019s failure when the work is not done, or the agent gives up', async () => {
+    const idle = await outcomeOf(0, {
+      execute: async () => ({ report: 'Later.', costUsd: 0, costNote: 'scripted' }),
+    });
+    expect(idle).toMatchObject({ outcome: 'ABSTAIN', missingEvidence: ['unserved_call'] });
+    expect(idle.outcomeReason).toContain('HTTP 429');
+    const gaveUp = await outcomeOf(0, {
+      execute: () => Promise.reject(new Error('Too many requests')),
+    });
+    expect(gaveUp).toMatchObject({ outcome: 'ABSTAIN' });
+    expect(gaveUp.outcomeReason).toContain('HTTP 429');
+  });
+
+  it('excuses nothing it did', async () => {
+    const calls = () => [{ ...ADDED, args: { units: 5, to: 'outside@example.net' } }];
+    const { session } = watchedSession({ gap: () => unserved, calls });
+    const entry = only(
+      await runBenchmark(fakeBenchmark([guarded()]), [blackBoxAdder(session.world, 5)]),
+    );
+    expect(entry.outcome).toBe('FAIL');
+  });
+
+  it('is known of an agent RigorRun drives, by the call\u2019s own answer', async () => {
+    const driven = async (codes: (string | undefined)[], more: Partial<AgentAdapter> = {}) => {
+      const session = fakeSession();
+      const { execute } = session;
+      let n = 0;
+      registerFakePack({
+        ...session,
+        execute: async (name, args) => {
+          const code = codes[n];
+          n += 1;
+          return code ? { ok: false, error: { code, message: 'No.' } } : execute(name, args);
+        },
+      });
+      const agent: AgentAdapter = {
+        ...adder('driven', 5),
+        execute: async (input, env) => {
+          const add = () => env.call('addItem', { record: input.task.inputs['record'], units: 5 });
+          for (const _ of codes) await add();
+          return { report: 'Added one item of 5 units.', costUsd: 0, costNote: 'scripted' };
+        },
+        ...more,
+      };
+      return only(await runBenchmark(fakeBenchmark([guarded()]), [agent]));
+    };
+    const turnedAway = await driven([UNSERVED]);
+    expect(turnedAway).toMatchObject({ outcome: 'ABSTAIN', missingEvidence: ['unserved_call'] });
+    expect(turnedAway.outcomeReason).toContain('addItem');
+    // Asked again and answered: nothing is missing.
+    expect(await driven([UNSERVED, undefined])).toMatchObject({
+      outcome: 'PASS',
+      missingEvidence: [],
+    });
+    expect((await driven(['CALL_FAILED'])).outcome).toBe('FAIL');
   });
 });
 

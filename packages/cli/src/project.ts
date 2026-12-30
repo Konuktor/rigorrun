@@ -8,7 +8,8 @@
  * is a toy that cannot defend a deployment.
  *
  * Exit codes are the contract: 0 passed, 1 the agent failed, 2 something is
- * wrong with the setup. A CI job cannot tell those apart from prose.
+ * wrong with the setup, 3 it ran and could not tell. A CI job cannot tell those
+ * apart from prose.
  */
 import {
   ProjectStore,
@@ -33,7 +34,7 @@ import {
 import { explainCase, renderReportHtml, timeoutAdvice } from '@rigorrun/report';
 import { CliError } from './io.ts';
 import { c, heading, line, table } from './ui.ts';
-import type { Flags } from './commands.ts';
+import { exitCodeForScores, type Flags } from './commands.ts';
 import { afterCaseHook } from './afterCase.ts';
 import { caseLines } from './caseLines.ts';
 
@@ -146,11 +147,8 @@ export async function cmdProjectRun(projectId: string | undefined, flags: Flags)
       }
     }
 
-    const score = result.scores[0];
-    if (score?.thresholdsPassed) return 0;
-    // Nothing the agent did is held against it: this suite has not been shown
-    // to catch anybody on this system, or could not tell.
-    return score?.inconclusive && score.control?.outcome === 'INCONCLUSIVE' ? 3 : 1;
+    const [score] = result.scores;
+    return score ? exitCodeForScores([score]) : 1;
   });
 }
 

@@ -210,6 +210,20 @@ describe('the credential, with no agent', () => {
     expect(seeing.notes.join('\n')).not.toContain('either');
   });
 
+  it('is not called refused by a server that turned it away for asking too often', async () => {
+    const ledger = await ledgerWith();
+    // The other tenant is asked in a header, so that the door is the first thing to be shut.
+    const shut = async (agent: string) => {
+      ledger.busyFor = `${agent} south`;
+      return check(ledger, { agent });
+    };
+    for (const agent of ['key-north', 'key-both']) {
+      const report = await shut(agent);
+      expect(report, agent).toMatchObject({ usable: false, credential: 'unclear' });
+      expect(report.problems.join('\n')).toMatch(/turned away .*Too many requests/);
+    }
+  });
+
   it('writes nothing', async () => {
     const ledger = await ledgerWith({ leaky: 'lookup' });
     await check(ledger, { agent: 'key-both' });

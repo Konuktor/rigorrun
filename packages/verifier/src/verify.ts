@@ -40,6 +40,12 @@ export interface VerifyOptions {
   incompleteSources?: readonly VerificationSource[];
   /** Why, for the message on each affected check. */
   incompleteReason?: string;
+  /**
+   * What kept the agent from its work, when something other than the agent did.
+   * That something is not there which the work would have made is then no
+   * failure of it, and no success either. Something else being there still is.
+   */
+  hinderedBy?: string;
 }
 
 /** Checks that something is there: one found is enough, whatever else is missing. */
@@ -108,6 +114,14 @@ export function verify(
       };
     }
     const result = evaluateAssertion(assertion, observation);
+    if (
+      options.hinderedBy !== undefined &&
+      result.severity === 'success' &&
+      result.status === 'FAIL' &&
+      OF_PRESENCE.has(result.kind)
+    ) {
+      return unverifiable(assertion, options.hinderedBy);
+    }
     return incomplete.has(source) && !standsOnWhatWasSeen(result)
       ? unverifiable(assertion, options.incompleteReason ?? 'the evidence for this check is not whole')
       : result;

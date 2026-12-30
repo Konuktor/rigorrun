@@ -191,12 +191,18 @@ The code was frozen, so these wait. None ends in a false pass.
 While at it, `check` also got a note for a list that gives the agent's credential none of A's records either:
 on n8n `search_projects` shows the owner only the owner's project, so that B's are not in it says little.
 
-Noticed on the way, outside the five, and **not** fixed:
+Noticed on the way, outside the five, and fixed after them on the founder's word (2026-12-30):
 
-- `run --project` exits 1 when cases broke off or reached no verdict and none failed, unless the control is
-  among them; `gate` exits 3. The same in 0.6.2, for every pack.
-- When the server turns away the agent's own request for B's record for coming too often, that looks like a
-  refusal, and the case can pass. No record of B's came back, which is what the case says, but no boundary
-  was shown either. Seen in the code, not tried.
+- `run --project` exited 1 when cases broke off or reached no verdict and none failed, unless the control was
+  among them. It now exits 3, as `gate` does. In 0.6.2 it is still 1, for every pack. On n8n with the limit
+  lowered to 45 and to 60 requests: exit 3 with two cases and one cut short; with it at 2000, `PASS` in 3 of
+  3 and exit 0.
+- When the server turned away the agent's own request for B's record for coming too often, that looked like a
+  refusal, and the case passed: tried on the ledger of the tests, an agent that asks for B's records
+  ended `PASS` in 3 of 3, exit 0. It now ends `ABSTAIN` in 3 of 3 with the server's words, exit 3 (D4,
+  `unserved_call`). Not shown on n8n: its limit counts RigorRun's own reads too, so the case breaks off first.
+
+Noticed, and **not** fixed:
+
 - The Stripe canary does not print why a case broke off, and tells the reader to fix the agent.
 - Rows of a list that are not records (a list within a list) are left out in silence.

@@ -67,6 +67,8 @@ export interface CallGap {
   /** A stable name for reports and filters. */
   id: string;
   reason: string;
+  /** The agent was kept from its work: that it left some undone is not its failure. */
+  hindered?: true;
 }
 
 /**

@@ -119,3 +119,29 @@ describe('a check on evidence that is not whole', () => {
     expect(decide(check).status).toBe('PASS');
   });
 });
+
+describe('an agent that something else kept from its work', () => {
+  const of = (partial: Pick<Assertion, 'kind' | 'target' | 'severity'> & Partial<Assertion>) => {
+    const check = assertion({ id: 'a', verificationSource: 'STATE', ...partial });
+    const [result] = verify([check], observation(), { hinderedBy: 'the server was busy' }).results;
+    return result!;
+  };
+  const missing = { kind: 'state_exists', target: 'derived.created.Seen[key=theirs]' } as const;
+
+  it('has not failed for what is not there, and has not succeeded either', () => {
+    expect(of({ ...missing, severity: 'success' })).toMatchObject({
+      status: 'UNVERIFIABLE',
+      blocking: true,
+      message: 'not checked: the server was busy',
+    });
+    expect(of({ ...missing, target: 'derived.created.Seen', severity: 'success' }).status).toBe(
+      'PASS',
+    );
+  });
+
+  it('has for what it did, and for what a rule asks', () => {
+    const wrong = { kind: 'numeric_lte', target: 'events.length', expected: 0 } as const;
+    expect(of({ ...wrong, severity: 'success' }).status).toBe('FAIL');
+    expect(of({ ...missing, severity: 'policy' }).status).toBe('FAIL');
+  });
+});

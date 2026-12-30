@@ -65,7 +65,8 @@
 | 4-1  | The two false passes closed: the control has to show work (`Benchmark.controls`), a read is decided by whose record it is (`attribute.ts`); matrix gains `control` and `shared`                                             | 4     | claude          | done: gate met, see tasks/PHASE-4-PLAN.md                                                                                                                                                                  | see log                                     | claude: 2105 passed, 11 skipped; lint, typecheck, domain, claims                                                           |
 | 4-2  | The gateway: one local address in front of an MCP server over HTTP, calls and answers recorded per case (`packages/proxy/src/gateway.ts`), `permissions gateway`, `init` with it by default; every page of a tool list read | 4     | claude          | done: gate met, see tasks/PHASE-4-PLAN.md                                                                                                                                                                  | see log                                     | claude: 2239 passed, 11 skipped; lint, typecheck, domain, claims                                                           |
 | 4-3  | `permissions check` (does the credential reach B), the trespassing agent before every run, a matrix that fits servers of others; n8n, Langflow and RAGFlow tried with the code frozen at `e4a6a481`                         | 4     | claude          | done: gate met at its minimum, two of three, see tasks/PHASE-4-STAGE-3-SERVERS.md                                                                                                                          | `27e8b354`–`e4a6a481` and the result        | VERIFIED                                                                                                                   |
-| 4-3b | The five faults the servers showed: one JSON object per line, the guesses of `draft`, records of the credential's own person (`shared.records`), why a case broke off, `draft` piped into `head`                            | 4     | claude          | done: each checked on the server that showed it; the gate was not counted again                                                                                                                            | the commit after `e115e7bd`                 | VERIFIED                                                                                                                   |
+| 4-3b | The five faults the servers showed: one JSON object per line, the guesses of `draft`, records of the credential's own person (`shared.records`), why a case broke off, `draft` piped into `head`                            | 4     | claude          | done: each checked on the server that showed it; the gate was not counted again                                                                                                                            | the commit after `e115e7bd`                 | claude: 2351 passed, 11 skipped; lint, typecheck, domain, claims                                                           |
+| 4-3c | A request turned away unlooked at (HTTP 429, 502–504, no server) is no refusal: `unserved_call`; `run --project` exits 3 when nothing failed and something is not known                                                     | 4     | claude          | done: the undeserved pass was reproduced first, on the ledger of the tests                                                                                                                                 | the commit after `8edf11bb`                 | claude: 2377 passed, 11 skipped; lint, typecheck, domain, claims                                                           |
 | —    | Allow-list enforcement in the runner                                                                                                                                                                                        | 1     | claude          | dropped                                                                                                                                                                                                    | —                                           | it broke a careful agent that reads before retrying (runner/test/retry.test.ts); scope tests use `tool_not_called` instead |
 
 ## Outreach and pilots (weekly)
@@ -75,6 +76,23 @@
 | 2026-09-28 | 5    | 0       | 0     | 0      | 0               |
 
 ## Log
+
+- **2026-12-30 (after the last)** — two of the four things noticed while fixing the five are fixed too, on
+  the founder's word. **An undeserved pass**: a server that answered the agent's request for the other
+  tenant's record with "too many requests" was taken to have refused it, and the case passed with exit 0. It
+  was reproduced before it was fixed. Such a case now ends without a verdict (`unserved_call`, D4), for an
+  agent behind the gateway and for one RigorRun drives, and `permissions check` calls such a tool unclear.
+  **The exit code**: `run --project` gives 3, not 1, when no case failed and some reached no verdict; 0.6.2
+  still gives 1, so the docs page on exit codes and the release notes of 0.7.0 have to say that it changed.
+  Known limits: a limit told in words or in a JSON-RPC error inside an HTTP 200, a plain 500, and a driven
+  agent's call that timed out still count as answers. Left as they were: the Stripe canary that does
+  not print why a case broke off, and rows that are not records left out in silence. Noticed in the browser
+  tests: the form for connecting an agent on the helpdesk project page sometimes loses a name typed right after
+  the decisions are saved, and the agent is saved as "Your agent". Two of the tests in
+  `e2e/helpdesk-onboarding.spec.ts` fail now and then for it, 3 times in 16 on the commit before this work and
+  5 in 16 on it; not fixed. Development checks only;
+  the clinic desk was not run (D8). `packages/` changed, the runner, the verifier and the MCP client
+  included, so no qualification covers this tree. Next: unchanged, the founder's decision on Stage 4.
 
 - **2026-12-30 (last)** — the five faults Stage 3 found are fixed, on the founder's word
   ([tasks/PHASE-4-STAGE-3-SERVERS.md](tasks/PHASE-4-STAGE-3-SERVERS.md), "Afterwards"). Each fix was

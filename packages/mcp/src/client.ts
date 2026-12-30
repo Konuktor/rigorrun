@@ -27,7 +27,7 @@ import {
   type DiscoveredTool,
   type DiscoveryResult,
 } from '@rigorrun/connector';
-import { RIGORRUN_VERSION } from '@rigorrun/core';
+import { RIGORRUN_VERSION, UNSERVED, isUnservedStatus } from '@rigorrun/core';
 
 export const CLIENT_INFO = { name: 'rigorrun', version: RIGORRUN_VERSION } as const;
 
@@ -214,7 +214,10 @@ export class McpConnection {
     } catch (error) {
       return {
         ok: false,
-        error: { code: 'call_failed', message: (error as Error).message },
+        error: {
+          code: wasUnserved(error) ? UNSERVED : 'call_failed',
+          message: (error as Error).message,
+        },
         durationMs: Date.now() - startedAt,
       };
     }
@@ -223,6 +226,22 @@ export class McpConnection {
   async close(): Promise<void> {
     await this.client.close().catch(() => undefined);
   }
+}
+
+/**
+ * Whether what failed was turned away by a server that did not look at it, or
+ * never got to one, going by the HTTP status. That is no refusal. An error the
+ * server gave in the protocol's own terms is an answer, whatever its number.
+ */
+export function wasUnserved(error: unknown): boolean {
+  for (let at = error; at instanceof Error; at = at.cause) {
+    const { code } = at as { code?: unknown };
+    if (code === UNSERVED) return true;
+    if (at.name !== 'McpError' && isUnservedStatus(code)) return true;
+    // How `fetch` says that nobody answered.
+    if (at instanceof TypeError && at.message === 'fetch failed') return true;
+  }
+  return false;
 }
 
 /** Kept as a name because callers use it; the shape is the connector's. */

@@ -17,6 +17,7 @@ export * from './benchmark.ts';
 export * from './bindings.ts';
 export * from './run.ts';
 export * from './record.ts';
+export * from './unserved.ts';
 
 /**
  * The one version string.

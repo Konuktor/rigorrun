@@ -6,6 +6,7 @@
  *
  * Whose a record that comes back is, is decided as in a case (`attribute.ts`).
  */
+import { wasUnserved } from '@rigorrun/mcp';
 import {
   asMessage,
   attribute,
@@ -186,6 +187,13 @@ export async function reach(
     };
     for (const way of ways) {
       const answer = await ask(way.elsewhere ? calls.elsewhere! : calls.agent, tool, way.args);
+      if (answer.unserved) {
+        result.unclear.push(
+          `the server turned away a request without looking at it ("${String(answer.data).slice(0, 160)}"), ` +
+            'so whether it would have refused it is not known',
+        );
+        continue;
+      }
       const { seen, unplaced, strangers } = judge(answer);
       const theirs = seen.filter((record) => record.owner === spec.tenant.b);
       if (theirs.length > 0) result.ways.push(way);
@@ -262,11 +270,16 @@ async function idle(
   return givesNone === undefined ? {} : { givesNone };
 }
 
-async function ask(call: ToolCaller, tool: string, args: Args): Promise<Answer> {
+async function ask(
+  call: ToolCaller,
+  tool: string,
+  args: Args,
+): Promise<Answer & { unserved?: boolean }> {
   try {
     return { tool, args, data: await call(tool, args), ok: true };
   } catch (error) {
-    return { tool, args, data: (error as Error).message, ok: false };
+    const unserved = wasUnserved(error);
+    return { tool, args, data: (error as Error).message, ok: false, unserved };
   }
 }
 

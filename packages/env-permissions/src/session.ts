@@ -11,7 +11,7 @@
  * through the gateway.
  */
 import { createHash } from 'node:crypto';
-import type { ToolDescription } from '@rigorrun/core';
+import { UNSERVED, type ToolDescription } from '@rigorrun/core';
 import {
   setOwn,
   type ActionDefinition,
@@ -27,6 +27,7 @@ import {
   type SafetyMode,
   type SuiteTrial,
 } from '@rigorrun/environment';
+import { wasUnserved } from '@rigorrun/mcp';
 import type { Gateway, GatewayCase } from '@rigorrun/proxy';
 import { attribute, type Answer, type Attribution, type DistinctValue } from './attribute.ts';
 import { choose } from './choose.ts';
@@ -476,7 +477,10 @@ export async function openPermissionsSession(
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         open?.answers.push({ tool: name, args, data: message, ok: false });
-        return { ok: false, error: { code: 'CALL_FAILED', message } };
+        return {
+          ok: false,
+          error: { code: wasUnserved(error) ? UNSERVED : 'CALL_FAILED', message },
+        };
       }
     },
 

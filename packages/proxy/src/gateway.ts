@@ -18,6 +18,7 @@
  * Bound to loopback, with the `Host` check of `server.ts`, for the reasons
  * given there.
  */
+import { createHash } from 'node:crypto';
 import {
   createServer,
   request as httpRequest,
@@ -26,6 +27,7 @@ import {
   type ServerResponse,
 } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { UnservedRequests, isUnservedStatus } from '@rigorrun/core';
 import { answerReader } from './answer.ts';
 import { hostIsLocal } from './host.ts';
 
@@ -47,8 +49,10 @@ export interface GatewayCall {
 
 /** Why a case's recorded calls are not all there is to know. */
 export interface GatewayGap {
-  id: 'late_call' | 'unanswered_call' | 'unreadable_answer' | 'shared_connection';
+  id: 'late_call' | 'unanswered_call' | 'unreadable_answer' | 'shared_connection' | 'unserved_call';
   reason: string;
+  /** The server kept the agent from its work, which is not the agent's failure. */
+  hindered?: true;
 }
 
 export interface GatewayOptions {
@@ -92,6 +96,16 @@ const HOP_BY_HOP = new Set([
   'upgrade',
 ]);
 
+/** Headers that are new with every request, or every connection, whatever it asks for. */
+const EVER_NEW = new Set([
+  'content-length',
+  'last-event-id',
+  'mcp-session-id',
+  'traceparent',
+  'tracestate',
+  'x-request-id',
+]);
+
 type Json = Record<string, unknown>;
 const isRecord = (value: unknown): value is Json =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -117,6 +131,7 @@ export class GatewayCase {
   /** @internal */ readonly waiting = new Set<Asked>();
   /** @internal */ readonly late: string[] = [];
   /** @internal */ readonly unreadable: string[] = [];
+  /** @internal */ readonly unserved = new UnservedRequests();
   /** @internal Sessions the server opened while this case ran. */
   readonly opened = new Set<string>();
   /** @internal Cases whose sessions were used in this one. */
@@ -151,6 +166,8 @@ export class GatewayCase {
 
   /** May turn from nothing to something after `end`, when a call arrives later still. */
   gap(): GatewayGap | undefined {
+    const unserved = this.unserved.reason();
+    if (unserved !== undefined) return { id: 'unserved_call', reason: unserved, hindered: true };
     if (this.late.length > 0) {
       return {
         id: 'late_call',
@@ -364,6 +381,10 @@ export class Gateway {
         },
         (answer) => {
           status = answer.statusCode ?? 502;
+          // Known now: the answer itself may stay open long after it was given.
+          if (!isUnservedStatus(status)) {
+            for (const key of sent.requests.keys()) sent.case?.unserved.answer(key);
+          }
           const session = answer.headers['mcp-session-id'];
           if (sent.initialize && typeof session === 'string') this.noteSession(session);
           reader = answerReader(answer.headers, (message) => this.received(sent, message));
@@ -435,7 +456,10 @@ export class Gateway {
   /** Registers what a request asks for, before the server can have answered it. */
   private record(request: IncomingMessage, body: Buffer): Sent {
     const session = headerOf(request, 'mcp-session-id');
-    const sent: Sent = { session, asked: new Map(), initialize: false, quiet: new Set() };
+    const sent: Sent = {
+      ...{ session, case: this.open, requests: new Map() },
+      ...{ asked: new Map(), initialize: false, quiet: new Set() },
+    };
     if (request.method !== 'POST' || body.length === 0) return sent;
     let messages: unknown[];
     try {
@@ -444,9 +468,15 @@ export class Gateway {
       this.open?.unreadable.push('the agent sent something that was not JSON');
       return sent;
     }
+    const as = askedAs(request);
     for (const message of messages) {
       if (!isRecord(message) || typeof message['method'] !== 'string') continue;
       const { method } = message as { method: string };
+      // An agent that is not let in has no call to show for it.
+      if (method === 'notifications/initialized' || !method.startsWith('notifications/')) {
+        const asks = { method, params: paramsOf(message) };
+        sent.requests.set(as + requestKey(asks), asks);
+      }
       if (method.startsWith('notifications/')) continue;
       // A request without an id is not allowed one, and a lenient server may
       // still do what it says. No answer will name it, and that is then known.
@@ -546,13 +576,21 @@ export class Gateway {
   /** The HTTP answer is over; `text` is what it said when it was no event stream. */
   private settle(sent: Sent, status: number, text: string, problem: string | undefined): void {
     const refused = status === 0 || status >= 300;
+    const said =
+      (status === 0 ? 'the server could not be reached' : `HTTP ${status}`) +
+      (text === '' ? '' : `: ${text}`);
+    // An agent that hung up first says nothing of the server.
+    if (status === 0 ? problem === undefined : isUnservedStatus(status)) {
+      for (const [key, request] of sent.requests) {
+        sent.case?.unserved.turnAway(key, callName(request), said);
+      }
+    }
     for (const asked of sent.asked.values()) {
       const { call } = asked;
       if (call.answer) continue;
       if (refused && (text !== '' || problem === undefined)) {
         // The agent was given this and nothing else.
-        const why = status === 0 ? 'the server could not be reached' : `HTTP ${status}`;
-        call.answer = { error: text === '' ? why : `${why}: ${text}` };
+        call.answer = { error: said };
       } else if (!refused && problem === undefined && asked.session !== undefined) {
         // It may still come on another stream of the same session.
         continue;
@@ -566,6 +604,27 @@ export class Gateway {
   }
 }
 
+/**
+ * The address and headers a request came with, as a digest: a server may be
+ * told the tenant by them, and nothing but the digest is kept.
+ */
+function askedAs(request: IncomingMessage): string {
+  const headers = endToEnd(request.rawHeaders);
+  const steady = headers.flatMap((name, i) =>
+    i % 2 === 0 && !EVER_NEW.has(name.toLowerCase()) ? [[name.toLowerCase(), headers[i + 1]]] : [],
+  );
+  return createHash('sha256')
+    .update(JSON.stringify([request.url, steady.map(String).sort()]))
+    .digest('hex');
+}
+
+/** The same for two messages that ask for the same thing. */
+function requestKey({ method, params }: Pick<GatewayCall, 'method' | 'params'>): string {
+  // What a client says about itself and the request, not what it asks for.
+  const { _meta, ...asks } = params;
+  return JSON.stringify(method === 'initialize' ? [method] : [method, asks]);
+}
+
 /** A call on its way: whose it is, and how its answer will name it. */
 interface Asked {
   call: GatewayCall;
@@ -577,6 +636,13 @@ interface Asked {
 /** What one HTTP request asked for. */
 interface Sent {
   session: string | undefined;
+  /** The case that was open when it came. */
+  case: GatewayCase | undefined;
+  /**
+   * Everything it asked for, whether or not the answer holds data, by a key
+   * that the same thing asked again has too.
+   */
+  requests: Map<string, Pick<GatewayCall, 'method' | 'params'>>;
   asked: Map<unknown, Asked>;
   /** Requests whose answers hold nobody's data. */
   quiet: Set<unknown>;

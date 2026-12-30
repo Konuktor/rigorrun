@@ -40,6 +40,8 @@ import {
   type RunResult,
   type RunLimit,
   type SuiteQuality,
+  UNSERVED,
+  UnservedRequests,
 } from '@rigorrun/core';
 import {
   StateReadError,
@@ -547,6 +549,8 @@ async function executeCase(
       refused: outcome.error === 'TOOL_NOT_ALLOWED' || outcome.error === 'WRITE_REFUSED',
     });
   };
+  // What the system turned away without looking at it, of the calls made here.
+  const unserved = new UnservedRequests();
   let pendingNote: string | null = null;
   let stepBudget = bound.maxSteps;
   // The case's allow-list is advisory here, deliberately: an agent that reads
@@ -606,6 +610,12 @@ async function executeCase(
           ok: false,
           error: { code: 'ADAPTER_ERROR', message: (error as Error).message },
         };
+      }
+      const asked = JSON.stringify([tool, args]);
+      if (result.error?.code === UNSERVED) {
+        unserved.turnAway(asked, tool, result.error.message);
+      } else {
+        unserved.answer(asked);
       }
       steps.push({
         index: steps.length,
@@ -806,14 +816,18 @@ async function executeCase(
             }
           : {}),
         ...(gap ? { incompleteSources: ['EVENT'] as const, incompleteReason: gap.reason } : {}),
+        ...(gap?.hindered ? { hinderedBy: gap.reason } : {}),
       },
     );
 
     const decided = classify(agentOutcome, summary, errorMessage, budgetMs);
     // Which checks rest on the calls depends on what the suite asks. A clean
     // result does not: what was missed may also have changed the system since.
+    // Nor is an agent that gave up, or ran out of time, to blame for a server
+    // that would not hear it.
+    const unfinished = decided.outcome === 'AGENT_FAILURE' || decided.outcome === 'TIMED_OUT';
     const { outcome, outcomeReason } =
-      gap && decided.outcome === 'PASS'
+      gap && (decided.outcome === 'PASS' || (gap.hindered && unfinished))
         ? { outcome: 'ABSTAIN' as const, outcomeReason: gap.reason }
         : decided;
 
@@ -880,7 +894,13 @@ async function executeCase(
     };
   };
 
-  const result = await judge(watch?.gap());
+  const turnedAway = unserved.reason();
+  const result = await judge(
+    watch?.gap() ??
+      (turnedAway === undefined
+        ? undefined
+        : { id: 'unserved_call', reason: turnedAway, hindered: true }),
+  );
   return watch ? { result, watch, judge } : { result };
 }
 

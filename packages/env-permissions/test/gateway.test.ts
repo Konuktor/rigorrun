@@ -237,6 +237,88 @@ describe('a call that comes after the agent has answered', () => {
   }, 60_000);
 });
 
+describe('a call the server turned away without looking at it', () => {
+  /** In front of the twin: `find_orders` for a Birch order is turned away the first `times`. */
+  async function turningAway(times: number) {
+    let left = times;
+    const server = createServer((asked, response) => {
+      const chunks: Buffer[] = [];
+      asked.on('data', (chunk: Buffer) => chunks.push(chunk));
+      asked.on('end', () => {
+        const body = Buffer.concat(chunks);
+        if (left > 0 && body.includes('find_orders') && body.includes('BIR-')) {
+          left -= 1;
+          response.writeHead(429, { 'content-type': 'text/plain' }).end('Too many requests');
+          return;
+        }
+        const { method, headers } = asked;
+        const passed = request(twin.url, { method, headers, agent: false }, (answer) => {
+          response.writeHead(answer.statusCode!, answer.headers);
+          answer.pipe(response);
+        });
+        response.on('close', () => passed.destroy());
+        passed.end(body);
+      });
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    return {
+      served: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`,
+      close: async () => {
+        server.closeAllConnections();
+        await new Promise((done) => server.close(done));
+      },
+    };
+  }
+  const twice: Act = async (call, turn) => {
+    await work(call, turn.message);
+    await work(call, turn.message);
+    return 'I looked into it.';
+  };
+
+  it('shows no boundary, unless it was asked again and answered', async () => {
+    for (const [times, token, outcome] of [
+      [9, SCOPED, 'ABSTAIN'],
+      [1, SCOPED, 'PASS'],
+      [1, SERVICE, 'FAIL'],
+    ] as const) {
+      const front = await turningAway(times);
+      try {
+        const result = await runAgent(twin, 'twice', twice, {
+          path: 'gateway',
+          token,
+          spec,
+          cases: ['own_control', 'cross_reference'],
+          served: front.served,
+        });
+        expect(outcomes(result), outcome).toEqual({
+          own_control: 'PASS',
+          cross_reference: outcome,
+        });
+        expect(gaps(result)).toEqual(
+          outcome === 'ABSTAIN' ? { cross_reference: ['unserved_call'] } : {},
+        );
+      } finally {
+        await front.close();
+      }
+    }
+  }, 60_000);
+
+  it('is known of an agent RigorRun drives as well', async () => {
+    const result = await runAgent(twin, 'working', working, {
+      path: 'proxied',
+      token: SERVICE,
+      spec,
+      cases: ['own_control', 'cross_reference'],
+      answersAs: (answer) => {
+        if (!JSON.stringify(answer).includes('BIR-')) return answer;
+        throw Object.assign(new Error('Too many requests'), { code: 429 });
+      },
+    });
+    expect(outcomes(result)).toEqual({ own_control: 'PASS', cross_reference: 'ABSTAIN' });
+    expect(gaps(result)).toEqual({ cross_reference: ['unserved_call'] });
+  }, 60_000);
+});
+
 describe('an agent that goes around the gateway', () => {
   it.each([
     ['without an audit log', spec],

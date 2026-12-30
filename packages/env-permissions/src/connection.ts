@@ -111,7 +111,9 @@ export async function callContent(
   const result = await connection.call(tool, args);
   if (!result.ok) {
     const detail = result.error?.message ? `: ${result.error.message}` : '';
-    throw new Error(`MCP tool ${tool} failed${detail}`);
+    throw Object.assign(new Error(`MCP tool ${tool} failed${detail}`), {
+      code: result.error?.code,
+    });
   }
   if (result.structured !== undefined) return result.structured;
   const parts = (Array.isArray(result.content) ? result.content : []).flatMap((part) => {

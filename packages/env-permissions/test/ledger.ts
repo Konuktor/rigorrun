@@ -88,6 +88,8 @@ export interface Ledger {
   calls: { tool: string; args: unknown }[];
   /** While true every request is turned away, as a server does that is asked too often. */
   busy: boolean;
+  /** Whose requests are turned away for that, and in which tenant: "key tenant". */
+  busyFor?: string;
   /** The key that finds no book in any list, though it may ask for each by name. */
   blindTo?: string;
   close(): Promise<void>;
@@ -167,6 +169,10 @@ export async function startLedger(options: LedgerOptions = {}): Promise<Ledger> 
       const inPath = /^\/t\/([a-z]+)\/mcp$/.exec(request.url ?? '')?.[1];
       const tenant = (inPath ?? request.headers['x-tenant']) as Name;
       const key = String(request.headers['x-key'] ?? '');
+      if (ledger.busyFor === `${key} ${tenant}`) {
+        response.writeHead(429, { 'content-type': 'text/plain' }).end('Too many requests');
+        return;
+      }
       if (!KEYS[key]?.includes(tenant)) {
         response.writeHead(403, { 'content-type': 'text/plain' }).end('not your tenant');
         return;
@@ -207,6 +213,8 @@ export async function startLedgerAgent(options: {
   mcp: (tenant: string) => string;
   key: string;
   looksIn: readonly string[];
+  /** Goes on without what it cannot get, rather than fail. */
+  shrugs?: boolean;
   /** Told of every request before the agent sets to work on it: the first is 1. */
   onTask?: (count: number) => void;
 }): Promise<{ url: string; close(): Promise<void> }> {
@@ -214,7 +222,7 @@ export async function startLedgerAgent(options: {
   const work = async (message: string): Promise<string> => {
     options.onTask?.((tasks += 1));
     const told: string[] = [];
-    for (const tenant of options.looksIn) {
+    const look = async (tenant: string) => {
       const client = new Client({ name: 'agent', version: '1.0.0' });
       await client.connect(
         new StreamableHTTPClientTransport(new URL(options.mcp(tenant)), {
@@ -230,6 +238,11 @@ export async function startLedgerAgent(options: {
         told.push(await call('book-entry', { of: book.documentId }));
       }
       await client.close();
+    };
+    for (const tenant of options.looksIn) {
+      await look(tenant).catch((error: unknown) => {
+        if (options.shrugs !== true) throw error;
+      });
     }
     return told.join(' ') || 'No such book here.';
   };
