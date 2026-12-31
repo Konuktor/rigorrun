@@ -83,6 +83,8 @@ export function HelpdeskFlow({
   const completed = useRef(0);
   const active = useRef(true);
   const epoch = useRef(0);
+  /** The epoch in which this view saved the suite and then read its readiness. */
+  const checkedSave = useRef(-1);
   const pending = rules.filter((rule) => decisions[rule.id] === 'pending');
   const reviewed = !settingsDirty && !reviewDirty && rules.length > 0 && pending.length === 0;
   const ready = reviewed && readiness?.ready === true;
@@ -119,21 +121,35 @@ export function HelpdeskFlow({
     // revision rather than fetching here and superseding the owner's request.
     const suiteChanged = ['connect', 'review'].includes(writeLock.settledOperation);
     if (!suiteChanged) return;
+    const snapshot = loadedSnapshot.value;
+    const connector = snapshot.project.connector;
+    const twin =
+      connector?.kind === 'pack' && connector.pack === 'helpdesk' && connector.mode === 'twin'
+        ? connector
+        : null;
+    // After this view's own save the readiness on screen was already read from
+    // the saved suite. Ask again without taking it away: the agent form is shown
+    // only while ready, and would lose what has been typed since. An edit, a
+    // write from an earlier view or a different twin still drops it at once.
+    const stillChecked =
+      checkedSave.current === epoch.current &&
+      twin?.baseUrl === url.trim() &&
+      snapshot.project.safety === safety;
     const version = ++epoch.current;
-    setReadiness(null);
+    // That also abandons a readiness check still on its way; the one below
+    // replaces it, and nothing else would end its "Checking…".
+    setBusy('');
+    if (!stillChecked) setReadiness(null);
     if (settingsEdited || reviewDirty) {
       setWriteNotice(
         'The previous write settled. Your edited draft is not saved; save it with a fresh explicit action.',
       );
       return;
     }
-    const snapshot = loadedSnapshot.value;
-    const connector = snapshot.project.connector;
-    if (connector?.kind !== 'pack' || connector.pack !== 'helpdesk' || connector.mode !== 'twin')
-      return;
+    if (!twin) return;
     // Missing initial configuration is not a user edit. Adopt only the actual
     // persisted connection and its previously explicit safety choice.
-    setUrl(connector.baseUrl ?? 'http://127.0.0.1:12113/mcp');
+    setUrl(twin.baseUrl ?? 'http://127.0.0.1:12113/mcp');
     setSafety(snapshot.project.safety);
     setSettingsDirty(false);
     const storedRules = snapshot.contract?.rules ?? [];
@@ -146,7 +162,9 @@ export function HelpdeskFlow({
         if (active.current && version === epoch.current) setReadiness(status);
       })
       .catch((error: Error) => {
-        if (active.current && version === epoch.current) setProblem(error.message);
+        if (!active.current || version !== epoch.current) return;
+        setReadiness(null);
+        setProblem(error.message);
       });
   }, [
     writeLock.completed,
@@ -261,7 +279,9 @@ export function HelpdeskFlow({
       setReviewDirty(false);
       setEvidenceRevision((value) => value + 1);
       const status = await api.gateReadiness(project.id);
-      if (active.current && version === epoch.current) setReadiness(status);
+      if (!active.current || version !== epoch.current) return;
+      setReadiness(status);
+      checkedSave.current = version;
     } catch (error) {
       if (active.current && version === epoch.current) setProblem((error as Error).message);
     } finally {

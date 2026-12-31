@@ -759,6 +759,162 @@ test('late readiness or probe cannot publish after URL or project switching', as
   await expect(page.getByTestId('verdict')).toHaveCount(0);
 });
 
+/** One held request: when the page has made it, and permission to answer it. */
+function hold(): {
+  reached: Promise<void>;
+  reach: () => void;
+  go: Promise<void>;
+  release: () => void;
+} {
+  let reach!: () => void;
+  let release!: () => void;
+  const reached = new Promise<void>((resolve) => {
+    reach = resolve;
+  });
+  const go = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { reached, reach, go, release };
+}
+
+/**
+ * Saving the decisions shows "Ready", then reloads the project and asks for its
+ * readiness once more. Holds both of those, so a test decides what happens
+ * between them instead of racing them.
+ */
+async function holdReloadAfterSave(page: Page, id: string) {
+  const reload = hold();
+  const recheck = hold();
+  let saved = false;
+  let reloading = false;
+  await page.route(`**/api/projects/${id}/pack-suite`, async (route) => {
+    saved = true;
+    await route.continue();
+  });
+  await page.route(`**/api/projects/${id}`, async (route) => {
+    if (saved && !reloading) {
+      reloading = true;
+      reload.reach();
+      await reload.go; // Before the daemon reads the project, not after.
+    }
+    await route.continue();
+  });
+  await page.route(`**/api/projects/${id}/gate-readiness`, async (route) => {
+    if (reloading) {
+      recheck.reach();
+      await recheck.go;
+    }
+    await route.continue();
+  });
+  return { reload, recheck };
+}
+
+test('what was typed about an agent survives the reload after a suite save', async ({ page }) => {
+  const id = await create(page);
+  await draft(page);
+  const { reload, recheck } = await holdReloadAfterSave(page, id);
+  await decide(page);
+  await reload.reached;
+  const name = page.getByTestId('agent-name');
+  await name.fill('My HTTP control');
+  reload.release();
+  // The page has the reloaded project and is waiting to hear about readiness.
+  await recheck.reached;
+  await expect(name).toHaveValue('My HTTP control');
+  await expect(name).toBeFocused();
+  await page.getByTestId('blackbox-endpoint').fill(agentUrl);
+  recheck.release();
+  await expect(page.getByTestId('pack-readiness')).toContainText('Ready for the checked suite');
+  await page.getByTestId('add-agent').click();
+  await expect(
+    page.getByRole('button', { name: 'Run My HTTP control', exact: true }),
+  ).toBeVisible();
+});
+
+test('checking readiness during the reload after a suite save does not lock the page', async ({
+  page,
+}) => {
+  const id = await create(page);
+  await draft(page);
+  const { reload, recheck } = await holdReloadAfterSave(page, id);
+  await decide(page);
+  await reload.reached;
+  const check = page.getByTestId('pack-check-readiness');
+  await check.click();
+  await recheck.reached;
+  await expect(check).toHaveText('Checking…');
+  // The reloaded project asks again, which replaces the check just started.
+  const again = page.waitForRequest(`**/api/projects/${id}/gate-readiness`);
+  reload.release();
+  await again;
+  recheck.release();
+  await expect(check).toHaveText('Check readiness');
+  await expect(check).toBeEnabled();
+  await expect(page.getByTestId('pack-save-rules')).toBeEnabled();
+  await expect(page.getByTestId('pack-connect')).toBeEnabled();
+  await expect(page.getByTestId('pack-readiness')).toContainText('Ready for the checked suite');
+});
+
+test('changing the twin during the reload after a suite save still drops the agent form', async ({
+  page,
+}) => {
+  const id = await create(page);
+  await draft(page);
+  const { reload, recheck } = await holdReloadAfterSave(page, id);
+  await decide(page);
+  await reload.reached;
+  const name = page.getByTestId('agent-name');
+  await name.fill('Typed for the first twin');
+  await page.getByTestId('pack-url').fill('http://127.0.0.1:1/mcp');
+  await expect(name).toHaveCount(0);
+  recheck.release();
+  reload.release();
+  await expect(page.getByRole('status').filter({ hasText: 'not saved' })).toBeVisible();
+  await expect(name).toHaveCount(0);
+  // Going back to the first twin is a new connection, not a way back to the draft.
+  await page.getByTestId('pack-url').fill(twinUrl);
+  await expect(name).toHaveCount(0);
+  await page.getByTestId('pack-connect').click();
+  await decide(page);
+  await expect(name).toHaveValue('');
+});
+
+test('a reload that brings back another twin drops the agent form before readiness answers', async ({
+  page,
+}) => {
+  const id = await create(page);
+  await draft(page);
+  const { reload, recheck } = await holdReloadAfterSave(page, id);
+  await decide(page);
+  await reload.reached;
+  const name = page.getByTestId('agent-name');
+  await name.fill('Typed for the first twin');
+  // Another operator points the stored project at a different twin meanwhile.
+  const otherUrl = 'http://127.0.0.1:12006/mcp';
+  const status = await page.evaluate(
+    async ({ projectId, baseUrl }) => {
+      const response = await fetch(`/api/projects/${projectId}/environment`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          connector: { kind: 'pack', pack: 'helpdesk', mode: 'twin', baseUrl },
+          safety: 'ephemeral',
+        }),
+      });
+      return response.status;
+    },
+    { projectId: id, baseUrl: otherUrl },
+  );
+  expect(status).toBe(200);
+  reload.release();
+  await recheck.reached;
+  await expect(page.getByTestId('pack-url')).toHaveValue(otherUrl);
+  await expect(name).toHaveCount(0);
+  recheck.release();
+  await expect(page.getByTestId('pack-readiness')).toContainText('Build a suite first');
+  await expect(name).toHaveCount(0);
+});
+
 test('readiness refusal after an external suite change stops before the candidate', async ({
   page,
 }) => {

@@ -22,6 +22,8 @@ import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { readFile, stat } from 'node:fs/promises';
+import type { Server as HttpServer } from 'node:http';
+import type { Socket } from 'node:net';
 import { extname, join, normalize, resolve } from 'node:path';
 import {
   caseOutcome,
@@ -74,6 +76,8 @@ export class Runner {
   readonly pairing = new Pairing();
   private http: ServerType | undefined;
   private boundPort = 0;
+  /** Open connections, and how many requests on each are still being answered. */
+  private readonly connections = new Map<Socket, number>();
 
   constructor(private readonly options: RunnerOptions) {}
 
@@ -638,16 +642,45 @@ export class Runner {
       hostname: '127.0.0.1',
       port: this.options.port ?? 0,
     });
+    this.trackConnections(this.http as HttpServer);
     await new Promise<void>((resolve_) => this.http!.once('listening', () => resolve_()));
     const address = this.http.address();
     this.boundPort = typeof address === 'object' && address ? address.port : 0;
     return this.boundPort;
   }
 
+  /**
+   * Stops listening, finishes what is being answered, and hangs up.
+   *
+   * `close()` alone waits for connections that have nothing left to say: a
+   * spare one a browser opened and never used (for as long as it keeps it), and
+   * one whose last answer was still on its way (six seconds of keep-alive). A
+   * request in progress is still waited for, because it may be writing
+   * somebody's project.
+   */
   async stop(): Promise<void> {
     const http = this.http;
     this.http = undefined;
-    if (http) await new Promise<void>((resolve_) => http.close(() => resolve_()));
+    if (!http) return;
+    const closed = new Promise<void>((resolve_) => http.close(() => resolve_()));
+    for (const [socket, answering] of this.connections) if (answering === 0) socket.destroySoon();
+    await closed;
+  }
+
+  private trackConnections(http: HttpServer): void {
+    http.on('connection', (socket: Socket) => {
+      this.connections.set(socket, 0);
+      socket.once('close', () => this.connections.delete(socket));
+    });
+    http.on('request', ({ socket }, response) => {
+      this.connections.set(socket, (this.connections.get(socket) ?? 0) + 1);
+      response.once('close', () => {
+        const answering = (this.connections.get(socket) ?? 1) - 1;
+        if (this.connections.has(socket)) this.connections.set(socket, answering);
+        // Stopping, and this was the last answer it was owed.
+        if (answering === 0 && this.http === undefined) socket.destroySoon();
+      });
+    });
   }
 
   /**
